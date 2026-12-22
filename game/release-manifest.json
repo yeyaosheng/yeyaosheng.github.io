@@ -1,0 +1,246 @@
+{
+  "version": "0.12.0-player",
+  "base": "v0.5.2_20261016 folder / actual v0.11.0 nineteen-level bundle",
+  "files": [
+    {
+      "path": "assets/art/button-gold-disabled.png",
+      "sha256": "c6250877c6877b0244dbca4a94bbeef796c14005f1721a60c4b4f62c6eacdc15"
+    },
+    {
+      "path": "assets/art/button-gold-hover.png",
+      "sha256": "6241c5c30e888493eaa2573f2338292f596009a6ee2d9341fe03a0f64317ef18"
+    },
+    {
+      "path": "assets/art/button-gold-normal.png",
+      "sha256": "ecc2b97421ffff9f4755a4918ebad65487823582128b496f6eecbf87ff7e0668"
+    },
+    {
+      "path": "assets/art/button-gold-pressed.png",
+      "sha256": "3f259ac073a6b751745adc5bee9356966c188dfd4d76871b5785eeb73f94bb5c"
+    },
+    {
+      "path": "assets/art/button-paper-disabled.png",
+      "sha256": "8faf4808c1e8003b7573d374c5a5cc128a5a08215f1315ceb2f105ca4e2cc461"
+    },
+    {
+      "path": "assets/art/button-paper-hover.png",
+      "sha256": "5499af31427b2389cb6b32f56d3bc8ea263aa1ea0baa7cec2af451847fa61205"
+    },
+    {
+      "path": "assets/art/button-paper-normal.png",
+      "sha256": "4da5d3e09f243c7a3276d5a0c56013defe7cca1f7e01de95ccc8afb37def3e83"
+    },
+    {
+      "path": "assets/art/button-paper-pressed.png",
+      "sha256": "a9298e793db6728dfbd12cfdda47953c62f040cb9bf840732d1658e019a6ce80"
+    },
+    {
+      "path": "assets/art/cold.png",
+      "sha256": "dccb0e4060c87248ef82856405d330d10e1bd45b71f2b9477382fdc64281481a"
+    },
+    {
+      "path": "assets/art/dialogue.png",
+      "sha256": "3526ca45977360f72baf6d06f2fff412e4e70a9853162e496093ab6a8bf4ec8a"
+    },
+    {
+      "path": "assets/art/dry-hedge.png",
+      "sha256": "6b427b67da51bcf8940102ee0469f96d693cb423a54ed73c0e84a8b6fa47a93f"
+    },
+    {
+      "path": "assets/art/dry-tuft.png",
+      "sha256": "baebf0cca9b4c2f9e5162f3e6c016a5b26b9e8f89d4025b16234cdfea809d5aa"
+    },
+    {
+      "path": "assets/art/ending-home.png",
+      "sha256": "4822bfa09d053a5738d8b11ffbd68cb128e6acff899ed426e588a4e567b87491"
+    },
+    {
+      "path": "assets/art/ending-wait.png",
+      "sha256": "aa4503a75a246ca1f3e88da51dcf23a990528fb29eca15b8c18e5630824d66ae"
+    },
+    {
+      "path": "assets/art/frog-awake.png",
+      "sha256": "4a7ad03223914c932f267b20ce29bdc840bea4044659420176461d3fc7990d05"
+    },
+    {
+      "path": "assets/art/frog-original.png",
+      "sha256": "fd61780c045aad0b1ec94f4bad3606bd3e5495c29f5540aa21a95efb51f6dd40"
+    },
+    {
+      "path": "assets/art/frog-sleep.png",
+      "sha256": "4c5e35697cee07e181c60455088fb9d130e1a15f970f739e31a378f124bcd9ee"
+    },
+    {
+      "path": "assets/art/hedge-tuft.png",
+      "sha256": "8274c303ad8b1ee06e3766cf129f5ba6609d75f02841c04c842da416e313f25f"
+    },
+    {
+      "path": "assets/art/hedge.png",
+      "sha256": "a38f5cdf6603f2aa79b59922620b41f01e7a6b689cc5a4f5639dd4ab5a33d5a6"
+    },
+    {
+      "path": "assets/art/result-badge-cute.png",
+      "sha256": "c5bd11e416c9e2cc7c24a44f5cb89603eb7bd95a518b884e09e9d3395b5140eb"
+    },
+    {
+      "path": "assets/art/result-paper.png",
+      "sha256": "bc4277cbea13c2c8ddb8b4088dba9df40b3332a1afa1ef351a7deb81677e72c3"
+    },
+    {
+      "path": "assets/art/shelter-original.png",
+      "sha256": "5a025d2548910f8115f805d4309089d334e301db51199dd58db956529e309431"
+    },
+    {
+      "path": "assets/art/shelter.png",
+      "sha256": "04bc76eee80b1951b5874739f3685868f54175bda5ffe0f761c8c15354cd844e"
+    },
+    {
+      "path": "assets/art/sound.png",
+      "sha256": "b00297aab00a881fd4e195110285dda108fb294299f8c97711f3a1012e49e503"
+    },
+    {
+      "path": "assets/art/title.png",
+      "sha256": "c2f39ec90b8474b9c322a5e954b900065b902fe3a338cf6760359d03a3cc7144"
+    },
+    {
+      "path": "assets/art/tutorial.png",
+      "sha256": "56a004d929aeefa4955127764f8eb7deeda7d604821ac7b65c7c830b4a773182"
+    },
+    {
+      "path": "assets/art/wind-gust.png",
+      "sha256": "fb952208f69bf7cb6f51a81eea87e817fb5bc866fbfcc99dc6926beb8fc9dbdf"
+    },
+    {
+      "path": "assets/art/xiaoye-caution-upright.png",
+      "sha256": "51a0ce56f7e64002745790cbd608dab6774a2ddf407f7a8e47625ff550c6dadb"
+    },
+    {
+      "path": "assets/art/xiaoye-celebrate-original.png",
+      "sha256": "648c897e829395773036ef57569f648c15275473a45303afa4973ae8a014226e"
+    },
+    {
+      "path": "assets/art/xiaoye-celebrate.png",
+      "sha256": "e53ecfca6f6083d425900f4856a10a6574a0e32958adea2a13cd32a528cbe949"
+    },
+    {
+      "path": "assets/art/xiaoye-companion.png",
+      "sha256": "5678ca9f131db19e9439317911d68606727f182c15a8b041482b78b0ddfc94d5"
+    },
+    {
+      "path": "assets/art/xiaoye-gift.png",
+      "sha256": "84c3dc6fc82e139f4040f8b6135c4687c6d37e3a2ceb34ee8d7c45838b92914b"
+    },
+    {
+      "path": "assets/art/xiaoye-invite-upright.png",
+      "sha256": "1ff103d9bdcafd40a9a34a31b2d2a7d59589a6022a589f2392e60163007b8113"
+    },
+    {
+      "path": "assets/art/xiaoye-lantern-upright.png",
+      "sha256": "fb597fcde5e3c35cb69e0ad5e2977bbb5085335c5a89827c4607017afb130abd"
+    },
+    {
+      "path": "assets/art/xiaoye-relief-upright.png",
+      "sha256": "19e7855894eccd3f490d16cfe830b62b350852a1a0a5123fb7d2ad073e544444"
+    },
+    {
+      "path": "assets/art/xiaoye-relieved.png",
+      "sha256": "f364af251db3691d13af7ed2b626096afbd42296d9368801747beb6290300c85"
+    },
+    {
+      "path": "assets/art/xiaoye-retry.png",
+      "sha256": "f1eae9ef8844d9d0feea23281971786d2b281164e651c170b520cdaf3ab77e29"
+    },
+    {
+      "path": "assets/art/xiaoye-sad-upright.png",
+      "sha256": "7d8bdedcc0c41cb541bbea84ba7e9a0ebaef2b5d8380adec03490038d65b7976"
+    },
+    {
+      "path": "assets/art/xiaoye-thinking-upright.png",
+      "sha256": "fee927b673c8e62810dc4f19932ad617e5d2d2cdff1e230385efd856f1a1b7f4"
+    },
+    {
+      "path": "assets/art/xiaoye-welcome.png",
+      "sha256": "4d184f0d81f30b82290ca3609457dcc9d85f14a32997be38cf59f30c32aa79ba"
+    },
+    {
+      "path": "assets/art/xiaoye-whistle.png",
+      "sha256": "10460981b818c3b9c75f6516a19e8f176ad379335708433145f81696e3813e28"
+    },
+    {
+      "path": "assets/art/xiaoye-worried.png",
+      "sha256": "0d0757bc69064f1a972a2cfa47defde6454cb6fbc16da413838893a45d904348"
+    },
+    {
+      "path": "assets/fonts/LXGWMarkerGothic-Regular.ttf",
+      "sha256": "dfc9b27ef9e83024d5926d4a1feb70604eaf8c16aa73659c81d75a22accadae4"
+    },
+    {
+      "path": "assets/fonts/Marker-OFL.txt",
+      "sha256": "a5e70c8b156c4103b96a4f6af65ad6562e03c0e87373dc3ab43e04d6997ec46e"
+    },
+    {
+      "path": "assets/fonts/Marker-SOURCE.txt",
+      "sha256": "939cff3d3fabbcaf02a2126b1fa5dbd3f7e7400fca7455f8cb2d8e327ae15b6b"
+    },
+    {
+      "path": "assets/fonts/OFL.txt",
+      "sha256": "538078469839b4a2e7ad22bef4ebe41681a4e53749bb2a072144024f1d6d703d"
+    },
+    {
+      "path": "assets/fonts/ResourceHanRounded-OFL.txt",
+      "sha256": "586a072c53a12f6e4389f0eb6034f9780afcb9f0a49558e9ed299664ab1107d8"
+    },
+    {
+      "path": "assets/fonts/ResourceHanRounded-SOURCE.txt",
+      "sha256": "dc5c859c519136e079f934d5fda022a929627430ef74aaf5cbf628b24ccc7d1a"
+    },
+    {
+      "path": "assets/fonts/ResourceHanRoundedCN-Medium.woff2",
+      "sha256": "cd8adf6509c4a5f9d81eff7289e5ac22c71d26147732d7affc8d9365dcedea96"
+    },
+    {
+      "path": "assets/fonts/SOURCE.txt",
+      "sha256": "de1024d992eed5ddbbaeac301e3c95ac4b55298c5ee74118725f21cb6c09dce0"
+    },
+    {
+      "path": "assets/fonts/ZCOOLKuaiLe-Regular.ttf",
+      "sha256": "812a6fc1fe54b6d73a419245c32dfeba8aa33104d5be90d1cf6af082007cb71d"
+    },
+    {
+      "path": "assets/v0.3/game-atlas.png",
+      "sha256": "db65a58f66d73bd674fd7c8e4efb235e39fd464cffec6f2639ed0049b3f4eae1"
+    },
+    {
+      "path": "assets/v0.3/garden-floor.png",
+      "sha256": "c8fb4f3aabe8850d27b392bbb15bd753c0944b36435d14d1c2e94678234df6a0"
+    },
+    {
+      "path": "assets/v0.3/gulu.png",
+      "sha256": "4fb62635b40df93880ddae9aeafbf49e9d19225cd0cf0d81204e2aa6c830de85"
+    },
+    {
+      "path": "assets/v0.3/menu-poster.png",
+      "sha256": "52b866ce8cf9fbbf270d4b5ff50635dd3fffd4a715c3fff6d1226164bf0ceca8"
+    },
+    {
+      "path": "assets/v0.3/xiaoye-expressions.png",
+      "sha256": "2b766c7e73af868c6fbaa844f80b561720f860c1d8f13877c3caeecc3b1b3e95"
+    },
+    {
+      "path": "assets/v0.4/hud/garden-border.png",
+      "sha256": "5a6f44b0e7b43d69895be5ce841820f3ecd9dc817e9d8bff625756049754a8c1"
+    },
+    {
+      "path": "assets/v0.4/hud/tool-slot.png",
+      "sha256": "22ce1deb74ed0b5f06bc62e70972c495e0bc9ea80cff1d0d49df72f751414a31"
+    },
+    {
+      "path": "先读我.txt",
+      "sha256": "457c78272ade388bd6492bae836f5b962a051e2b906a92d0999e62a9ccc992c0"
+    },
+    {
+      "path": "开始游戏.html",
+      "sha256": "9c1f09b31389b81063e4fb2e60c2cd3235bdc56600c0d089581eca3cc0f3191f"
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+Resource Han Rounded CN Medium / 思源圆体 简体中文 Medium
+Official project: https://github.com/CyanoHao/Resource-Han-Rounded
+Release: v0.990
+Archive: https://github.com/CyanoHao/Resource-Han-Rounded/releases/download/v0.990/RHR-CN-0.990.7z
+Original file: ResourceHanRoundedCN-Medium.ttf
+Downloaded: 2026-10-19 (Asia/Shanghai)
+License: SIL Open Font License 1.1, see ResourceHanRounded-OFL.txt.
+Converted from TTF to WOFF2 using fontTools. Full character set and original naming retained.
+WOFF2 SHA256: cd8adf6509c4a5f9d81eff7289e5ac22c71d26147732d7affc8d9365dcedea96
+The previous ZCOOL font is retained as a historical asset and is no longer selected by the game stylesheet.

@@ -1,0 +1,6 @@
+LXGW Marker Gothic Regular / 霞鹜漫黑
+User selected option C on 2026-10-19.
+Official: https://github.com/lxgw/LxgwMarkerGothic
+Release v1.004: https://github.com/lxgw/LxgwMarkerGothic/releases/download/v1.004/LxgwMarkerGothic-v1.004.zip
+Original fonts/ttf/LXGWMarkerGothic-Regular.ttf; unmodified.
+SIL Open Font License 1.1: Marker-OFL.txt.

@@ -1,0 +1,10 @@
+Font: ZCOOL KuaiLe / 站酷快乐体 Regular
+Copyright 2018 The ZCOOL KuaiLe Project Authors
+License: SIL Open Font License 1.1 (see OFL.txt)
+Project: https://github.com/googlefonts/zcool-kuaile
+Distribution: https://github.com/google/fonts/tree/main/ofl/zcoolkuaile
+Downloaded font: https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolkuaile/ZCOOLKuaiLe-Regular.ttf
+Downloaded license: https://raw.githubusercontent.com/google/fonts/main/ofl/zcoolkuaile/OFL.txt
+Downloaded on: 2026-10-18
+Font SHA256: 812a6fc1fe54b6d73a419245c32dfeba8aa33104d5be90d1cf6af082007cb71d
+The font file is bundled without modification. No system installation or external font request is required.

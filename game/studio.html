@@ -1,0 +1,804 @@
+<!doctype html><html lang=zh-CN><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>扑光 · 策划展示模式</title>
+<style>
+@font-face{font-family:GardenCute;src:url(assets/fonts/LXGWMarkerGothic-Regular.ttf)}
+*{box-sizing:border-box}body{background:radial-gradient(ellipse at top left,#1b2a40,#080e1c 75%);color:#f6efdd;font:15px/1.65 "Microsoft YaHei",sans-serif;margin:auto;max-width:1390px;padding:2vw;min-height:100vh}header,nav,footer{display:flex;align-items:center;gap:9px;flex-wrap:wrap}header{justify-content:space-between;margin-bottom:18px}a,small,b{color:#ffda92;text-decoration:none}h1{font:26px serif;margin:0}select,button{color:inherit;background:#17263b;border:1px solid #46566f;border-radius:7px;padding:9px 12px;font:inherit;cursor:pointer;max-width:100%}button:disabled{opacity:.45}button:hover,button[aria-pressed=true],#play{background:#ffd78b;color:#172339}main{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:22px}canvas{display:block;width:100%;background:#162338;border-radius:12px;touch-action:none;cursor:crosshair}section{min-width:0}aside{padding:19px;background:#101e31;border:1px solid #273952;border-radius:12px}aside p{color:#c5d3df}h2{font:24px serif;margin:9px 0}hr{border:none;border-top:1px solid #34465c;margin:19px 0}nav,footer{margin:12px 0}#stats{font-variant-numeric:tabular-nums;color:#ffdfaa}#note{min-height:25px;color:#b8cedf}input{accent-color:#ffd78b}#steps{font-size:14px}#demo button{margin:5px 3px 4px 0}#toolbox button{padding:7px 11px}summary{cursor:pointer} @media(max-width:900px){main{display:block}body{padding:12px;font-size:14px}header{margin-bottom:10px}button,select{padding:6px 9px}h1{font-size:20px}aside{margin-top:16px}nav{gap:6px}}
+</style>
+<header><a href="../night.html#studio">← 返回作品</a><h1>扑光　/　策划展示模式</h1><select id="level" aria-label="自由选关"></select><a href="开始游戏.html">原版试玩 ↗</a></header>
+<main><section><canvas width="960" height="600" aria-label="关卡实机，点击放置道具"></canvas>
+<nav><button id="play">开始</button><select id="rate" aria-label="速度"><option value=".25">¼ 倍速</option><option value=".5">½ 倍速</option><option value="1" selected>正常速度</option><option value="2">2 倍速</option></select><button id="again">重置</button><button id="mine">回放本局</button><label><input type="checkbox" id="layer" checked>规则叠层</label></nav>
+<div id="stats"></div><nav id="toolbox"></nav><div id="note" role="status"></div></section>
+<aside><small id="num"></small><h2 id="name"></h2><p id="idea"></p><div id="demo"><b>第 17 关 · 两种实机解法</b><br><button id="direct">直接点火</button><button id="wind">借风点火</button><p id="compare"></p></div><hr><div id="steps"></div><hr>
+<details open><summary>如何观察</summary><p>蓝圈为冷光，橙圈为火源，绿圈为香盘。圈线表示基础范围，遮挡与个体差异会影响响应。红线连接咕噜与当前索敌点，紫框标出压力板与门。</p></details>
+<details><summary>操作与版本</summary><p>选道具后点场地放置，右键或选择收回再点击。回放从头执行本局有效指令，切关或重置会清空记录。使用 v0.12.0 模拟与渲染，省略剧情、音频和存档。第 17 关示范来自开发验收指令。</p></details></aside></main>
+<script>
+const modules={};
+modules["missions"]=(()=>{
+// 三项任务：第一项是通关目标，后两项各给一颗额外星。只观察模拟结果。
+function missionDefinitions(scene,total){
+  if(scene.missions)return scene.missions;
+  const thresholds=scene.stars||[.5,.75,.95].map(r=>Math.ceil(total*r));
+  const verb=scene.objective?.type==='gather'?'聚集':'接回';
+  return thresholds.map((count,i)=>({id:`task-${i+1}`,type:'count',count,label:`${verb}${count}只飞蛾`}));
+}
+function fulfilled(task,w){
+  const uses=tool=>w.commandLog.filter(c=>c.type===tool).length;
+  switch(task.type){
+    case 'weathered':return !!w.rainStarted;
+    case 'windExperienced':return !!w.windExperienced;
+    case 'count':return (w.scene.objective?.type==='gather'?w.gathered:w.rescued)>=task.count&&(!task.requiresTool||uses(task.requiresTool)>=(task.requiresToolCount||1))&&(!task.requiresAllGates||w.gates.length>0&&w.gates.every(g=>g.openedEver))&&(!task.requiresMonsterScared||w.monsterScaredEver)&&(!task.requiresRainStarted||w.rainStarted)&&(!task.requiresGate||w.gateOpenedEver)&&(!task.requiresWind||w.windExperienced)&&(!task.requiresBurn||w.burnedCount>0)&&(!task.requiresMonsterBurned||w.monsterDead&&['fire','wind-fire'].includes(w.monsterDeathCause))&&(!task.requiresFrogFed||w.frogFed)&&(!task.holdSeconds||(w.gatherHolds?.[task.count]??w.gatherSeconds)>=task.holdSeconds)&&(!task.exitQuota||Object.values(w.exitCounts).length===w.scene.shelters.length&&Object.values(w.exitCounts).every(n=>n>=task.exitQuota))&&(!task.requiresScent||w.scentProtected)&&(task.maxLoss==null||w.sacrificed<=task.maxLoss)&&(task.maxResources==null||w.usedResources<=task.maxResources)&&(!task.requiresRecall||uses('remove')>=task.requiresRecall);
+    case 'recall':return uses('remove')>=task.count;
+    case 'resourceLimit':return w.usedResources<=task.max;
+    case 'toolLimit':return uses(task.tool)>0&&uses(task.tool)<=task.max;
+    case 'toolUsed':return uses(task.tool)>=1;
+    case 'noLoss':return w.sacrificed===0;
+    case 'causeNoLoss':return w.lossCauses[task.cause]===0;
+    case 'everyShelter':return Object.values(w.exitCounts).length>0&&Object.values(w.exitCounts).every(n=>n>=task.count);
+    case 'gateOpened':return !!w.gateOpenedEver;
+    case 'allGatesOpened':return w.gates.length>0&&w.gates.every(g=>g.openedEver);
+    case 'monsterScared':return !!w.monsterScaredEver;
+    case 'guardsHome':return w.guardIds?.length>=task.count&&w.guardIds.every(id=>w.agents.some(a=>a.id===id&&a.shelterId));
+    case 'fixedFiresOut':return w.scene.fixtures?.some(s=>s.type==='fire'&&s.expiresAt!=null)&&!w.sources.some(s=>s.fixed&&s.type==='fire');
+    case 'toolBeforeRain':return w.commandLog.some(c=>c.type===task.tool&&c.time<=task.deadline);
+    default:return false;
+  }
+}
+function evaluateMissions(world){
+  const definitions=missionDefinitions(world.scene,world.initialCount);let previous=true;
+  return definitions.map(t=>{previous=previous&&fulfilled(t,world);return {id:t.id,label:t.label,completed:previous};});
+}
+function validateMissions(scene,total){
+  if(scene.missions==null)return;
+  const m=scene.missions,types=['weathered','windExperienced','count','recall','resourceLimit','toolLimit','toolUsed','noLoss','causeNoLoss','everyShelter','gateOpened','allGatesOpened','monsterScared','guardsHome','fixedFiresOut','toolBeforeRain'];
+  if(!Array.isArray(m)||m.length!==3||m[0]?.type!=='count')throw Error('需要三项任务，第一项为人数通关目标');
+  if(new Set(m.map(t=>t?.id)).size!==3)throw Error('任务ID需要不同');
+  for(const t of m){
+    if(!t||typeof t.id!=='string'||!t.id||typeof t.label!=='string'||!t.label||t.label.length>48||!types.includes(t.type))throw Error('任务配置无效');
+    if(['count','recall','everyShelter','guardsHome'].includes(t.type)&&(!Number.isInteger(t.count)||t.count<1||t.count>total))throw Error('任务数量无效');
+    if(['resourceLimit','toolLimit'].includes(t.type)&&(!Number.isInteger(t.max)||t.max<1||t.max>1000))throw Error('任务上限无效');
+    if(['toolUsed','toolLimit'].includes(t.type)&&!['cold','sound','fire','incense'].includes(t.tool))throw Error('任务道具无效');
+    if(t.exitQuota!=null&&(!Number.isInteger(t.exitQuota)||t.exitQuota<1||t.exitQuota*scene.shelters.length>total))throw Error('双出口配额无效');
+    if(t.holdSeconds!=null&&(!Number.isFinite(t.holdSeconds)||t.holdSeconds<=0||!scene.objective))throw Error('集合保持时间无效');
+    if(t.requiresTool&&!['cold','sound','fire','incense'].includes(t.requiresTool))throw Error('主目标所需道具无效');
+    if(t.type==='toolBeforeRain'&&(!['cold','sound','fire','incense'].includes(t.tool)||!Number.isFinite(t.deadline)||t.deadline<=0))throw Error('限时使用道具任务无效');
+    if(t.type==='causeNoLoss'&&!['fire','terrain','monster'].includes(t.cause))throw Error('任务危险来源无效');
+  }
+}
+
+return {missionDefinitions,evaluateMissions,validateMissions};
+})();
+
+modules["config"]=(()=>{
+// 世界坐标；渲染和界面不参与模拟。所有数值都可以在这里调整。
+const VERSION='0.11.7-story';
+const RULES={speed:72,panicSpeed:108,wanderSpeed:25,socialRadius:66,fearRadius:55,
+  coastDuration:1.8,coastStrength:3.2,soundEscapeDuration:2,soundCooldown:.65,
+  fireContactRadius:17,heatCautionRadius:170,heatApproachSpeed:22,contactSeconds:.22,safeRadius:210,safeStrength:1.9,
+  plateOpenCount:8,plateKeepCount:6,plateHoldSeconds:.6,gateGraceSeconds:9};
+const TOOLS={
+  cold:{name:'冷光',key:'1',sprite:'cold',cost:1,slots:3,radius:205,vision:240,strength:2.3,unlockFrom:null,hint:'安全吸引。放在前方接引；右键或点选后收起旧灯。'},
+  sound:{name:'蝙蝠哨',key:'2',sprite:'sound',cost:1,radius:105,unlockFrom:'around-the-hedge',hint:'从声源向外逃开约2秒，暂时忘记追光。先准备接应。'},
+  fire:{name:'火源',key:'3',sprite:'fire',cost:1,slots:2,radius:330,vision:365,strength:3.2,unlockFrom:'wind-corridor',hint:'吸引更远，火心会烧伤。远处点火，转向后提前收起。'},
+  incense:{name:'香盘',key:'4',sprite:'incense',cost:2,slots:2,radius:105,strength:9,coreRatio:.42,unlockFrom:'borrowed-flame',hint:'花2格补给驱散飞蛾；不影响咕噜和青蛙。放在危险一侧，别堵出口。'}
+};
+const ASSETS={storySad:'assets/art/xiaoye-sad-upright.png',storyRetry:'assets/art/xiaoye-retry.png',storyWhistle:'assets/art/xiaoye-whistle.png',storyInvite:'assets/art/xiaoye-invite-upright.png',storyThinking:'assets/art/xiaoye-thinking-upright.png',storyGift:'assets/art/xiaoye-lantern-upright.png',storyWorried:'assets/art/xiaoye-caution-upright.png',storyRelieved:'assets/art/xiaoye-relief-upright.png',hedgeArt:'assets/art/hedge-tuft.png',dryHedgeArt:'assets/art/dry-tuft.png',windArt:'assets/art/wind-gust.png',coldArt:'assets/art/cold.png',soundArt:'assets/art/sound.png',shelterArt:'assets/art/shelter.png',frogAwake:'assets/art/frog-awake.png',frogSleep:'assets/art/frog-sleep.png',companion:'assets/art/xiaoye-companion.png',poster:'assets/v0.3/menu-poster.png',atlas:'assets/v0.3/game-atlas.png',portraits:'assets/v0.3/xiaoye-expressions.png',floor:'assets/v0.3/garden-floor.png',monster:'assets/v0.3/gulu.png',hudGarden:'assets/v0.4/hud/garden-border.png',hudSlot:'assets/v0.4/hud/tool-slot.png'};
+// 仅裁切显示区域，原 PNG 与 Alpha 不改写。忽略几乎不可见的 alpha=1 杂点。
+// v0.5：界面四角改用图集两端的独立挂灯角花。左右两张原图在素材里本就是镜像关系，
+// 因此画布不再翻转或旋转，避免出现倒挂的灯。旧的 hudSprig 单簇保留但不再用于角落。
+const HUD_ART={hudGarden:[10,232,2158,424],hudSlot:[300,317,654,620],hudSprig:[1260,412,280,224],
+  hudLanternL:[40,290,340,360],hudLanternR:[1792,290,340,360]};
+// HUD 专用图集显示窗口，避开邻近图案；不改变游戏世界的精灵配置。
+const HUD_ICONS={cold:[830,45,280,460],sound:[34,538,240,430],fire:[1150,55,380,405],incense:[310,520,367,431]};
+// 图集未严格遵守等格排版，使用实际像素矩形；换图时只改这里。
+const SPRITES={moth:[20,125,460,290],mothFold:[480,125,330,320],cold:[830,45,280,460],fire:[1150,55,380,405],sound:[25,530,320,455],incense:[340,525,405,450],planter:[755,525,375,480],greenhouse:[1130,525,405,480]};
+
+return {VERSION,RULES,TOOLS,ASSETS,SPRITES,HUD_ART,HUD_ICONS};
+})();
+
+
+
+modules["levels"]=(()=>{
+const {TOOLS}=modules["config"];
+
+const group=(x,y,count=24,kind='normal',w=65,h=80)=>({x,y,count,kind,w,h});
+const home=(x=770,y=215,w=145,h=175,id='A')=>({id,x,y,w,h});
+const count=(id,n)=>({id,type:'count',count:n,label:`接回 ${n} 只飞蛾`});
+const craft=(type,label,params={})=>({id:'craft',type,label,...params});
+const all=['cold','sound','fire','incense'];
+const scenes=[
+ {id:'first-light',name:'一盏小小的光',chapter:'Ⅰ / 微光的方向',duration:120,budgetMode:'training',tools:['cold'],spawns:[group(150,255,20)],shelters:[],objective:{type:'gather',sourceType:'cold',radius:86,count:18,holdSeconds:3},suggested:{x:315,y:300},intro:'点一盏冷光，让 18 只飞蛾在光里停留 3 秒。',craft:craft('resourceLimit','只用一盏灯',{max:1})},
+ {id:'light-relay',name:'把光接成一条路',chapter:'Ⅰ / 微光的方向',duration:150,budgetMode:'training',spawns:[group(130,250)],intro:'新灯放在前方，收起旧灯；余光会让它们再向前飞一段。',craft:craft('recall','收起至少一盏旧灯',{count:1})},
+ {id:'around-the-hedge',name:'拐个弯，就看见了',chapter:'Ⅰ / 微光的方向',spawns:[group(140,255,28)],walls:[{x:420,y:200,w:110,h:240}],intro:'花墙挡住光。沿北边的月亮石绕行，也可以走南边。',craft:craft('resourceLimit','补给使用不超过 8 格',{max:8})},
+ {id:'shy-company',name:'胆小鬼也要回家',chapter:'Ⅱ / 风里的小脾气',tools:['cold','sound'],spawns:[group(205,250,28,'shy')],fixtures:[{type:'cold',x:230,y:290,radius:210,strength:2.8,label:'老路灯'}],intro:'薄荷翅是胆小蛾：灯要靠近些。先放接应，再从左侧响哨。',craft:craft('toolUsed','用哨声打断老路灯的吸引',{tool:'sound'})},
+ {id:'wind-corridor',name:'风有自己的时刻表',chapter:'Ⅱ / 风里的小脾气',tools:['cold','sound'],spawns:[group(150,250,32)],fixtures:[{type:'cold',x:455,y:310,radius:260,strength:2.5,label:'风口路灯'}],shelters:[home(770,215,145,175,'A')],winds:[{x:340,y:145,w:290,h:320,dx:0,dy:-1,strength:.18,period:14,on:3,phase:0}],intro:'风每 14 秒向北吹 3 秒，灯边的蛾群也会明显向上偏移。观察风向，借风换路，或等风停再接向温室。',craft:craft('noLoss','借风转向，所有小家伙都平安')},
+ {id:'borrowed-flame',name:'火光，只借一下',chapter:'Ⅱ / 风里的小脾气',duration:150,budget:20,tools:['fire'],spawns:[group(115,260,30,'bold')],rain:{at:20,duration:50,speedMultiplier:.72},mustUseBeforeRain:{tool:'fire',deadline:20},intro:'本关只配火源。雨将在 20 秒后落下并熄火；请先用火把队伍引向温室。期限前没有点火，本关就会失败。',craft:craft('toolBeforeRain','在 20 秒降雨前点亮火源',{tool:'fire',deadline:20})},
+ {id:'scent-seam',name:'给气味留一道缝',chapter:'Ⅲ / 雨快来了',duration:180,budget:28,tools:['cold','incense'],spawns:[group(100,255,40)],mainRequiresTool:'incense',mainRequiresToolCount:2,walls:[{x:315,y:28,w:230,h:16},{x:315,y:44,w:16,h:156},{x:529,y:44,w:16,h:156},{x:315,y:400,w:16,h:156},{x:529,y:400,w:16,h:156},{x:315,y:556,w:230,h:16}],fixtures:[{type:'fire',x:430,y:105,radius:250,strength:2.4,label:'上方永久火源'},{type:'fire',x:430,y:495,radius:250,strength:2.4,label:'下方永久火源'}],intro:'上方火源小空间向下开口，下方火源小空间向上开口。分别在两个朝向中央通路的开口放置香盘，挡住火光引诱，再从中央把蛾群接向温室。',craft:craft('toolUsed','在两个入口都布置香盘',{tool:'incense'})},
+ {id:'gulu-hunt',name:'第一次遇见咕噜',chapter:'Ⅲ / 雨快来了',duration:210,budget:29,tools:['cold','sound'],spawns:[group(130,250,36)],mainRequiresMonsterScared:true,shelters:[home(770,215,145,175,'A')],walls:[{x:515,y:175,w:24,h:250}],monster:{at:8,x:475,y:300,catchRadius:24},monsterHintAt:8,intro:'咕噜会靠近蛾群。先把冷光放在安全一侧；咕噜靠近时吹响蝙蝠哨，看它退开后再把蛾群接向温室。',craft:craft('causeNoLoss','不让咕噜抓走任何飞蛾',{cause:'monster'})},
+ {id:'rain-rehearsal',name:'雨后的唯一入口',chapter:'Ⅲ / 雨快来了',duration:180,budget:42,tools:all,spawns:[group(120,250,36,'bold')],mainRequiresMonsterScared:true,mainRequiresRain:true,shelters:[home(770,215,145,165,'A')],walls:[{x:664,y:28,w:16,h:173},{x:664,y:185,w:268,h:16},{x:664,y:394,w:268,h:16},{x:664,y:394,w:16,h:178}],fixtures:[{type:'fire',x:690,y:295,radius:230,strength:2.5,expiresAt:40,label:'入口固定提炉'}],monster:{at:20,x:350,y:285,catchRadius:34},monsterHintAt:20,rain:{at:40,duration:45,speedMultiplier:.72},intro:'温室只有左侧入口。20 秒时咕噜出现，哨声可让它惊退；入口固定火源会在 40 秒雨中熄灭。咕噜也怕火，碰火会死，但蛾子同样会被烧伤。先在雨前守住队伍，雨后再接入安全点。',craft:craft('monsterScared','用哨声确实惊退咕噜')},
+ {id:'eight-leaves',name:'八只的秘密约定',chapter:'Ⅲ / 雨快来了',budget:30,tools:all,spawns:[group(150,250,40)],walls:[{x:570,y:28,w:30,h:287},{x:570,y:400,w:30,h:172}],plates:[{id:'P',x:405,y:55,w:120,h:105,openCount:8,keepCount:6,holdSeconds:.6}],gates:[{id:'G',x:570,y:315,w:26,h:85,plates:['P'],graceSeconds:9}],intro:'压力板移到上方，门缩窄并下移。让一部分蛾子先上去压板，再把另一部分送过窄门；门旁倒计时会显示剩余宽限。',craft:craft('guardsHome','先过门的守门者也全部回家',{count:8})},
+ {id:'two-temperaments',name:'你往左，它往右',chapter:'Ⅳ / 今夜回家',tools:all,spawns:[group(145,220,22,'shy',42,48),group(155,260,22,'bold',42,48)],walls:[{x:400,y:235,w:160,h:130}],shelters:[home(770,70,145,155,'A'),home(770,380,145,155,'B')],monster:{at:40,x:470,y:510,catchRadius:24},monsterHintAt:40,intro:'先前学过的咕噜再次出现。两种性格的蛾群紧挨着出生，却要分去上下两间温室；看清出口计数，必要时用哨声护送落单者。',craft:craft('everyShelter','上下温室各接回 12 只',{count:12})},
+ {id:'ink-and-wind',name:'夜色也会让路',chapter:'Ⅳ / 今夜回家',duration:240,budget:8,tools:['cold'],limits:{cold:1},allowMove:false,spawns:[group(90,252,36)],fog:true,hideShelters:true,placementVisibility:'current',walls:[{x:250,y:28,w:24,h:400},{x:450,y:170,w:24,h:402},{x:660,y:28,w:24,h:400}],intro:'避雨处藏在黑夜里。只带 8 格冷光补给；每次点灯既接引蛾群，也会揭开一段地图。收灯后已探索区域仍会保留。',craft:craft('resourceLimit','用不超过 6 格补给探路',{max:6})},
+ {id:'last-light',name:'最后一盏，留给回家',chapter:'Ⅳ / 今夜回家',duration:240,budget:28,tools:all,spawns:[group(115,140,24,'shy'),group(125,365,24,'bold')],fog:true,placementVisibility:'current',rain:{at:28,duration:45},winds:[{x:380,y:160,w:200,h:300,dx:1,dy:0,strength:.18,period:16,on:4,phase:6}],walls:[{x:430,y:255,w:100,h:100}],intro:'雨、风和两种脾气。照亮两条路，最后收起外面的光，让温室接住大家。',craft:craft('weathered','雨落下来以后，依然接住它们')},
+ {id:'double-gate-relay',name:'两扇门，两队接力',chapter:'Ⅴ / 夜巡加试',duration:240,budget:30,tools:all,spawns:[group(110,190,27,'normal',65,70),group(110,340,27,'normal',65,70)],mainRequiresAllGates:true,walls:[{x:240,y:288,w:110,h:24},{x:610,y:288,w:110,h:24},{x:468,y:28,w:24,h:42},{x:468,y:530,w:24,h:42},{x:350,y:190,w:24,h:220},{x:374,y:190,w:236,h:24},{x:374,y:386,w:236,h:24}],plates:[{id:'A',x:300,y:100,w:120,h:80,openCount:8,keepCount:6,holdSeconds:.6},{id:'B',x:540,y:420,w:120,h:80,openCount:8,keepCount:6,holdSeconds:.6}],gates:[{id:'B',x:468,y:70,w:24,h:120,plates:['B'],graceSeconds:12,linkColor:'#f6d28b',linkPath:[{x:660,y:460},{x:744,y:460},{x:744,y:52},{x:480,y:52},{x:480,y:70}]},{id:'A',x:468,y:410,w:24,h:120,plates:['A'],graceSeconds:12,linkColor:'#94e8dd',linkPath:[{x:300,y:140},{x:216,y:140},{x:216,y:548},{x:480,y:548},{x:480,y:530}]}],shelters:[home(400,235,160,130,'A')],labels:[{x:360,y:88,text:'A 板 → 下门 A'},{x:600,y:510,text:'B 板 → 上门 B'}],intro:'A 板控制 A 门，B 板控制 B 门，彩色连线标出对应关系。每块板需要 8 只开启、6 只维持；离板后有 12 秒宽限。',craft:craft('allGatesOpened','A、B 两扇门都打开过')},
+ {id:'dark-route',name:'借一阵风，烧开归路',chapter:'Ⅴ / 夜巡加试',duration:240,budget:28,tools:['cold','fire','sound','incense'],spawns:[group(125,260,36)],mainRequiresBurn:true,walls:[{x:495,y:28,w:24,h:202},{x:495,y:370,w:24,h:202}],burnables:[{id:'leaves',x:495,y:230,w:24,h:140,burnSeconds:2}],winds:[{x:300,y:245,w:150,h:110,dx:1,dy:0,strength:.18,period:10,on:5,phase:5}],shelters:[home(765,220,145,165,'A')],labels:[],intro:'叶墙可以被火烧毁。风每 10 秒吹 5 秒；风区内的火源会向下风侧延伸火势，火势也会伤到飞蛾。',craft:craft('noLoss','烧开归路，全部安全回家')},
+ {id:'night-watch-finale',name:'青蛙的晚饭',chapter:'Ⅴ / 夜巡加试',duration:240,budget:30,tools:['cold','sound','incense'],spawns:[group(125,260,36)],mainRequiresFrogFed:true,walls:[{x:510,y:28,w:24,h:202},{x:510,y:370,w:24,h:202}],frogs:[{id:'frog',x:465,y:300,catchRadius:62,monsterRadius:62,eatCooldown:1.2}],monster:{at:8,x:350,y:300,catchRadius:24},monsterHintAt:8,shelters:[home(765,220,145,165,'A')],labels:[],intro:'青蛙会吃附近的飞蛾，吃蛾子不会饱；吃掉一只咕噜后会睡到本关结束。青蛙固定在原地，咕噜和青蛙不受香盘影响。',craft:craft('noLoss','蛙口脱险，不损失飞蛾')}
+];
+
+// 2026-10-16 教学节奏改版。稳定 ID 保留存档，章节编号由顺序决定。
+const edit=(id,patch)=>Object.assign(scenes.find(s=>s.id===id),patch);
+scenes.forEach((s,i)=>s.seed=5101+i);
+edit('wind-corridor',{intro:'风每 14 秒向北吹 3 秒。起风时，风区中的飞蛾暂停追光，整群随风漂移。'});
+edit('borrowed-flame',{name:'火光，只借一下',spawns:[group(350,265,30)],mustUseBeforeRain:undefined,
+  rain:{at:17,duration:133,speedMultiplier:.72},mainRequiresRain:true,mainRequiresTool:'fire',
+  labels:[],
+  intro:'火光能吸引飞蛾，火心会烧伤它们。本关只有火源；17 秒后下雨，火会熄灭，雨中无法再次点火。',
+  craft:craft('noLoss','借火而不烧伤，零牺牲')});
+edit('scent-seam',{mainRequiresTool:undefined,mainRequiresToolCount:undefined,mainRequiresScent:true,
+  scentEntrances:[{x:430,y:185,r:24},{x:430,y:415,r:24}],
+  scentPassage:{x:350,y:255,w:185,h:90,target:8},
+  labels:[],
+  intro:'香盘驱散飞蛾，不灭火，也不遮住光。两个虚线圈标出需要守住的防护区，变色表示防护已生效。',
+  craft:craft('resourceLimit','补给使用不超过 12 格',{max:12})});
+edit('rain-rehearsal',{spawns:[group(120,250,36)],tools:['cold','sound','incense'],
+  craft:craft('causeNoLoss','雨前守住队伍，不被咕噜抓走',{cause:'monster'})});
+edit('eight-leaves',{chapter:'Ⅳ / 分开，再相聚',tools:['cold','sound','incense'],mainRequiresGate:true,
+  intro:'叶片台需要 8 只飞蛾开门、6 只维持。离板后，维修门还有 9 秒宽限；门旁显示剩余时间。'});
+edit('two-temperaments',{name:'两扇窗，都亮着',chapter:'Ⅳ / 分开，再相聚',tools:['cold','sound','incense'],
+  spawns:[group(145,220,22,'normal',42,48),group(155,260,22,'normal',42,48)],monster:undefined,monsterHintAt:undefined,
+  mainExitQuota:12,
+  intro:'这次没有追兵，两间温室都需要伙伴：每间至少 12 只，总共至少 31 只才算完成。',
+  craft:craft('everyShelter','两间温室各接回至少 20 只',{count:20})});
+edit('double-gate-relay',{chapter:'Ⅳ / 分开，再相聚',tools:['cold','sound','incense'],
+  craft:craft('guardsHome','最先压板的守门队也全部回家',{count:8})});
+edit('ink-and-wind',{name:'第一次，走进夜色',chapter:'Ⅴ / 看不见的归路',duration:210,budget:22,
+  tools:['cold'],limits:{cold:3},allowMove:true,spawns:[group(130,275,36)],winds:undefined,
+  walls:[{x:420,y:200,w:24,h:372}],shelters:[home(770,90,145,155)],
+  intro:'黑夜藏起了远处的道路与温室。只能在当前看得见的地方布灯或拖灯；探索过的旧路保留轮廓。',
+  craft:craft('resourceLimit','用不超过 6 格补给找到家',{max:6})});
+edit('last-light',{name:'先探路，再接队',chapter:'Ⅴ / 看不见的归路',duration:240,budget:26,
+  tools:['cold','sound'],limits:{cold:3},allowMove:true,hideShelters:true,
+  spawns:[group(120,265,36)],rain:undefined,winds:[{label:'北角',x:245,y:110,w:180,h:145,dx:0,dy:1,strength:.18,period:12,on:3,phase:0},{label:'南角',x:500,y:330,w:180,h:150,dx:0,dy:-1,strength:.18,period:12,on:3,phase:6}],
+  walls:[{x:330,y:205,w:24,h:367},{x:590,y:28,w:24,h:362}],shelters:[home(770,410,145,140)],
+  labels:[],
+  intro:'黑夜中有两个逆风口，每 12 秒吹 3 秒，错开 6 秒。起风时，风区里的蛾群随风移动，不再追光。右上角显示风向与起停倒计时。',
+  craft:craft('resourceLimit','用不超过 8 格补给完成折返',{max:8})});
+edit('dark-route',{chapter:'Ⅵ / 借自然一臂之力'});
+edit('night-watch-finale',{chapter:'Ⅵ / 借自然一臂之力',name:'晚安，守门的青蛙'});
+const relay=scenes.splice(scenes.findIndex(s=>s.id==='double-gate-relay'),1)[0];
+scenes.splice(11,0,relay);
+scenes.push({id:'firebreak-pursuit',name:'借来的追兵',repeatIntro:false,chapter:'Ⅶ / 危险也能成为解法',seed:5117,duration:180,budget:22,
+  tools:['fire'],spawns:[group(110,470,36,'normal',55,55)],walls:[],
+  winds:[{x:215,y:28,w:550,h:502,dx:0,dy:1,strength:.18,period:1,on:1,always:true}],
+  monsters:[{id:'rear',at:10,x:110,y:470,catchRadius:24},{id:'front',at:15,x:785,y:520,catchRadius:24}],
+  shelters:[home(820,425,112,147)],labels:[],
+  intro:'这里只能用火。中央持续向下吹风，底部有一条窄窄的无风带。10 秒后出生地出现咕噜；15 秒后温室左侧也会出现一只。咕噜会驱散蛾群，怕火，碰火会死亡。',
+  craft:craft('noLoss','护送途中零牺牲')});
+
+
+scenes.push({id:'supper-for-the-guard',name:'三道入口，一条归路',repeatIntro:false,chapter:'Ⅶ / 危险也能成为解法',seed:5118,duration:300,budget:32,
+  tools:['cold','fire','sound'],spawns:[group(105,245,36,'normal',55,65)],mainRequiresFrogFed:true,mainRequiresGate:true,
+  walls:[{x:520,y:28,w:24,h:62},{x:520,y:210,w:24,h:34},{x:520,y:376,w:24,h:44},{x:520,y:540,w:24,h:32},{x:544,y:220,w:320,h:24},{x:544,y:376,w:320,h:24},{x:844,y:244,w:20,h:132}],
+  burnables:[{id:'upper-leaves',x:520,y:90,w:24,h:120,burnSeconds:2},{id:'lower-leaves',x:520,y:420,w:24,h:120,burnSeconds:2}],
+  winds:[{label:'上风口',x:350,y:90,w:150,h:120,dx:1,dy:0,strength:.18,period:10,on:5,phase:5},{label:'下风口',x:350,y:420,w:150,h:120,dx:1,dy:0,strength:.18,period:10,on:5,phase:5}],
+  plates:[{id:'P',x:630,y:420,w:170,h:130,openCount:8,keepCount:6,holdSeconds:.6}],
+  gates:[{id:'G',x:520,y:244,w:24,h:132,plates:['P'],graceSeconds:12,linkColor:'#94e8dd',linkPath:[{x:630,y:485},{x:570,y:485},{x:570,y:310},{x:532,y:310}]}],
+  frogs:[{id:'guard',x:710,y:480,catchRadius:62,monsterRadius:62,eatCooldown:1.2}],
+  monster:{at:0,x:800,y:150,catchRadius:24},shelters:[home(650,254,170,114)],
+  intro:'右侧三区由最右侧走廊连接，温室与走廊隔开。上下入口是叶墙，中央入口是压力门。下区压力板需要 8 只开启、6 只维持，离板有 12 秒宽限。青蛙固定不动，吃到咕噜后长眠；香盘不影响咕噜或青蛙。',
+  craft:craft('noLoss','护送途中零牺牲')});
+scenes.push({id:'rain-opens-both-ways',name:'借一面玻璃',repeatIntro:false,chapter:'Ⅷ / 看得见的归路',seed:5119,duration:240,budget:36,
+  tools:['cold','sound','incense'],spawns:[group(335,350,36,'normal',55,65)],
+  walls:[{x:500,y:120,w:22,h:330,material:'glass'}],
+  fixtures:[{type:'fire',x:548,y:350,radius:300,strength:2.5,label:'固定火源'}],
+  monster:{at:0,x:755,y:300,catchRadius:24},shelters:[home(770,240,145,145)],
+  intro:'玻璃透光，但飞蛾和咕噜不能穿过，火焰也被挡住。固定火源不能收起；绕出玻璃后就失去它的保护。咕噜从开局就在右侧，可见且怕火。',
+  craft:craft('noLoss','借玻璃护送，零牺牲')});
+
+scenes.push({id:'before-the-rain',name:'隔窗守望',repeatIntro:false,chapter:'Ⅸ / 最后一盏，大家回家',seed:5120,duration:420,budget:40,
+  tools:['cold'],limits:{cold:3},allowMove:true,cornerGuidance:true,
+  spawns:[group(220,310,24,'normal',45,65),group(790,295,24,'normal',55,65)],
+  shelters:[home(760,28,160,130)],
+  walls:[{x:300,y:28,w:20,h:202},
+    {x:300,y:230,w:20,h:250,material:'glass'},{x:300,y:540,w:20,h:32},
+    {x:660,y:28,w:20,h:42},{x:660,y:130,w:20,h:350},
+    {x:660,y:550,w:20,h:22},{x:540,y:400,w:140,h:20},{x:680,y:180,w:252,h:20},{x:320,y:180,w:286,h:20,material:'glass'},{x:646,y:180,w:34,h:20,material:'glass'}],
+  monster:{at:0,x:470,y:335,catchRadius:24,bodyRadius:22},
+  initialSources:[{type:'cold',x:260,y:350},{type:'cold',x:810,y:330}],labels:[],
+  intro:'玻璃能透光，也让咕噜看见蛾群，但会挡住追逐与伤害。上方窄口能让蛾群通过，咕噜的体型过不去。这里有两支队伍；被看见的伙伴，也能替另一队守住一段回家路。收起旧灯，再把冷光接到前方。'});
+
+// Player edition: passing is a visible count, bonuses form a cumulative ladder.
+const bonuses={
+ 'light-relay':{requiresRecall:1,note:'收起过旧灯'},
+ 'around-the-hedge':{maxResources:10,note:'补给不超过 10 格'},
+ 'shy-company':{requiresTool:'sound',note:'使用过蝙蝠哨'},
+ 'wind-corridor':{requiresWind:true,note:'经历过阵风'},
+ 'borrowed-flame':{maxLoss:1,note:'牺牲不超过 1 只'},
+ 'scent-seam':{requiresTool:'incense',note:'使用过香盘'},
+ 'gulu-hunt':{requiresMonsterScared:true,note:'用哨声惊退过咕噜'},
+ 'rain-rehearsal':{requiresRainStarted:true,note:'雨后完成'},
+ 'eight-leaves':{requiresGate:true,note:'打开过叶片门'},
+ 'two-temperaments':{exitQuota:18,note:'两间各至少 18 只'},
+ 'double-gate-relay':{requiresAllGates:true,note:'打开过两扇门'},
+ 'ink-and-wind':{maxResources:12,note:'补给不超过 12 格'},
+ 'last-light':{maxResources:16,note:'补给不超过 16 格'},
+ 'dark-route':{requiresBurn:true,note:'烧开叶墙'},
+ 'night-watch-finale':{requiresFrogFed:true,note:'青蛙吃到咕噜'},
+ 'firebreak-pursuit':{maxLoss:2,note:'牺牲不超过 2 只'},
+ 'supper-for-the-guard':{requiresFrogFed:true,requiresGate:true,note:'青蛙吃饱并开门'},
+ 'rain-opens-both-ways':{maxLoss:2,note:'牺牲不超过 2 只'},
+ 'before-the-rain':{maxLoss:2,note:'牺牲不超过 2 只'}
+};
+const LEVELS=scenes.map((s,index)=>{
+ const scene={duration:180,budget:20,seed:5101+index,tools:['cold'],walls:[],shelters:[home()],...s,index};
+ const total=scene.spawns.reduce((n,g)=>n+g.count,0),gather=!!scene.objective,verb=gather?'聚集':'接回';
+ const counts=scene.id==='before-the-rain'?[36,42,46]:gather?[10,15,19]:[Math.ceil(total*(index>=16?.4:.5)),Math.ceil(total*.75),Math.ceil(total*.9)];
+ const bonus=bonuses[scene.id]||{}, {note,...requirements}=bonus;
+ scene.missions=counts.map((n,i)=>({id:['main','more','master'][i],type:'count',count:n,
+  ...(gather?{holdSeconds:2}:{}),...(i===2?requirements:{}),
+  label:`${verb} ${n} 只`+(gather?'，保持 2 秒':'')+(i===2&&note?'，'+note:'')}));
+ if(gather){scene.objective={...scene.objective,count:10,holdSeconds:2};scene.intro='把冷光放在伙伴前面，聚集 10 只并保持 2 秒就能通关；多等一等，再接更多伙伴。';}
+ if(scene.id==='scent-seam'){delete scene.mainRequiresScent;scene.intro='香盘放在火口旁，冷光留在中央引路。接回 20 只就能通关，再多接一些伙伴，挑战额外的星星。';}
+ if(scene.id==='two-temperaments')scene.intro='两间温室都可以接回伙伴。先送回一半就能通关；想挑战三星，再照顾两边的等待。';
+ scene.intro=scene.intro.replaceAll('布灯或拖灯','布灯');
+ delete scene.craft;return scene;
+});
+const SCENES=Object.fromEntries(LEVELS.map(s=>[s.id,s]));
+
+return {TOOLS,LEVELS,SCENES};
+})();
+
+modules.shelter=(()=>{
+// Coordinates traced from the yellow interior of assets/art/shelter.png (600 x 509).
+// Rendering and physics share this transform; the roof/columns/outer rectangle are not safe.
+const outline=[[.325,.515],[.675,.515],[.765,.65],[.765,.888],[.235,.888],[.235,.65]];
+const cache=new WeakMap();
+function geometry(s){
+ if(cache.has(s))return cache.get(s);
+ const w=s.w,h=w*509/600,x=s.x+(s.w-w)/2,y=s.y+s.h/2-h*.707;
+ const polygon=outline.map(([u,v])=>({x:x+u*w,y:y+v*h}));
+ const g={x,y,w,h,polygon,cx:x+w*.5,cy:y+h*.707};cache.set(s,g);return g;
+}
+function contains(s,x,y,margin=-3){
+ const p=geometry(s).polygon;
+ for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length],dx=b.x-a.x,dy=b.y-a.y;if(dx*(y-a.y)-dy*(x-a.x)<margin*Math.hypot(dx,dy)-1e-7)return false;}return true;
+}
+function constrain(s,a,margin=4){
+ const g=geometry(s);if(contains(s,a.x,a.y,margin))return;
+ let lo=0,hi=1;for(let i=0;i<22;i++){const t=(lo+hi)/2;if(contains(s,g.cx+(a.x-g.cx)*t,g.cy+(a.y-g.cy)*t,margin))lo=t;else hi=t;}
+ a.x=g.cx+(a.x-g.cx)*lo;a.y=g.cy+(a.y-g.cy)*lo;
+}
+const seats=new WeakMap();
+function slots(s,count){
+ let byCount=seats.get(s);if(!byCount){byCount=new Map();seats.set(s,byCount);}if(byCount.has(count))return byCount.get(count);
+ const g=geometry(s);let points=[],spacing=11;
+ for(;spacing>2;spacing-=.25){points=[];let row=0;for(let y=g.y+g.h*.52+5;y<g.y+g.h*.888-4;y+=spacing*.866,row++)for(let x=g.x+g.w*.235+5+(row%2)*spacing/2;x<g.x+g.w*.765-4;x+=spacing)if(contains(s,x,y,5))points.push({x,y});if(points.length>=count)break;}
+ points.sort((a,b)=>(a.x-g.cx)**2+(a.y-g.cy)**2-((b.x-g.cx)**2+(b.y-g.cy)**2));
+ const result={points:points.slice(0,Math.max(1,count)),spacing};byCount.set(count,result);return result;
+}
+function seat(s,id,count){const {points}=slots(s,count);return points[id%points.length];}
+return {geometry,contains,constrain,slots,seat};
+})();
+
+modules["simulation"]=(()=>{
+const {TOOLS,SCENES,LEVELS}=modules["levels"];
+
+const WIDTH=960,HEIGHT=600,DT=1/120,RADIUS=5.4;
+const {RULES}=modules["config"];
+const {evaluateMissions}=modules["missions"];
+const CONFIG=RULES;
+const shelter=modules.shelter;
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),norm=(x,y)=>Math.hypot(x,y);
+function randomGenerator(seed){let s=seed>>>0||1;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return(s>>>0)/4294967296;};}
+function createWorld(levelId='first-light',seedOverride,continuation=null){
+  const scene=typeof levelId==='object'?levelId:SCENES[levelId]||SCENES[LEVELS[0].id],seed=seedOverride??scene.seed,rand=randomGenerator(seed),agents=[];
+  for(const group of scene.spawns)for(let n=0;n<group.count;n++){
+    let x,y,attempt=0;do{x=group.x+rand()*group.w;y=group.y+rand()*group.h;attempt++;}while(attempt<500&&agents.some(a=>norm(a.x-x,a.y-y)<12.5));
+    const phase=rand()*Math.PI*2,speed=18+rand()*15,id=agents.length;
+    agents.push({id,kind:group.kind||'normal',x,y,px:x,py:y,vx:Math.cos(phase)*speed,vy:Math.sin(phase)*speed,phase,trait:.75+rand()*.5,social:.55+rand()*.85,boldness:.65+rand()*.7,lightBias:.85+rand()*.3,fear:0,panic:false,refractory:0,fleeX:1,fleeY:0,targetId:null,targetUntil:0,heat:0,shelterId:null,reason:'自由游走'});
+  }
+  for(const a of agents){if(a.kind==='shy'){a.boldness*=.45;a.lightBias*=.9;}if(a.kind==='bold'){a.boldness*=1.6;a.social*=.8;}}
+  const world={rainStarted:false,raining:false,windExperienced:false,scene,rules:{...RULES,...scene.rules},seed,initialCount:agents.length,agents,sources:[],pulses:[],particles:[],time:0,tick:0,budget:scene.budget,used:0,nextId:1,availableTools:[...scene.tools],soundReadyAt:0,exitCounts:Object.fromEntries(scene.shelters.map(s=>[s.id,0])),rescued:0,sacrificed:0,lossCauses:{fire:0,terrain:0,monster:0,frog:0},plates:(scene.plates||[]).map(p=>({...p,count:0,held:0})),gates:(scene.gates||[]).map(g=>({...g,open:false,openedEver:false,grace:0})),monster:null,monsters:[],monsterEvents:(scene.monsters||(scene.monster?[scene.monster]:[])).map((e,i)=>({...e,id:e.id||`gulu-${i}`,spawned:false})),monsterScaredEver:false,allSafeSeconds:0,finished:false,observing:false,result:null,peakPanic:0,parameters:{social:1,contagion:1},commandLog:[],events:[],explored:new Uint8Array(24*15),nextFogUpdate:0};
+  world.training=scene.budgetMode==='training';world.initialBudget=scene.budget;world.usedResources=0;
+  world.gathered=0;world.gatherSeconds=0;world.gatherSourceId=null;
+  world.frogs=(scene.frogs||[]).map(f=>({...f,sleeping:false,cooldown:0,tongue:null}));world.frogFed=false;world.monsterConsumed=false;world.monsterDead=false;world.monsterDeathCause=null;world.monsterFireScaredEver=false;world.gateOpenedEver=false;world.guardIds=[];world.burnedCount=0;world.burnables=(scene.burnables||[]).map(b=>({...b,heat:0,destroyed:false}));
+  for(const fixture of scene.fixtures||[])world.sources.push({...fixture,id:`fixed-${world.nextId++}`,fixed:true});
+  for(const source of scene.initialSources||[])world.sources.push({...source,id:`source-${world.nextId++}`,fixed:false});
+  // 接续只保存个体和已放的灯；关卡计时、资源和成绩重新开始。
+  if(scene.continuationFrom&&continuation?.from===scene.continuationFrom&&validContinuation(continuation)){
+    world.agents=continuation.agents.map(a=>({...a,px:a.x,py:a.y,shelterId:null,targetUntil:Math.max(0,(a.targetUntil||0)-continuation.time),coastUntil:Math.max(0,(a.coastUntil||0)-continuation.time),escapeUntil:Math.max(0,(a.escapeUntil||0)-continuation.time)}));
+    world.initialCount=continuation.initialCount;world.sacrificed=world.initialCount-world.agents.length;
+    world.sources=continuation.sources.map(s=>({...s}));world.nextId=continuation.nextId;world.seed=continuation.seed;
+  }
+  world._solids=scene.walls.concat(world.burnables.filter(b=>!b.destroyed),world.gates.filter(g=>!g.open));return world;
+}
+function validContinuation(c){
+  return Number.isFinite(c.time)&&Number.isFinite(c.seed)&&Number.isInteger(c.initialCount)&&c.initialCount>0&&c.initialCount<=300&&Number.isInteger(c.nextId)&&c.nextId>0&&Array.isArray(c.agents)&&c.agents.length>0&&c.agents.length<=c.initialCount&&c.agents.every(a=>['id','x','y','vx','vy','phase','trait','social','boldness','lightBias'].every(k=>Number.isFinite(a[k]))&&a.x>=28&&a.x<=932&&a.y>=28&&a.y<=572)&&Array.isArray(c.sources)&&c.sources.length<=3&&c.sources.every(s=>typeof s.id==='string'&&s.type==='cold'&&!s.fixed&&Number.isFinite(s.x)&&Number.isFinite(s.y)&&s.x>=28&&s.x<=932&&s.y>=28&&s.y<=572);
+}
+function captureContinuation(world){return {from:world.scene.id,seed:world.seed,time:world.time,initialCount:world.initialCount,nextId:world.nextId,agents:world.agents.map(a=>({...a})),sources:world.sources.filter(s=>!s.fixed&&s.type==='cold').map(s=>({...s}))};}
+function objectiveProgress(world){return world.scene.objective?.type==='gather'?world.gathered:world.rescued;}
+const contains=(r,x,y)=>x>=r.x&&x<=r.x+r.w&&y>=r.y&&y<=r.y+r.h;
+function solids(world){return world._solids||world.scene.walls.concat(world.burnables.filter(b=>!b.destroyed),world.gates.filter(g=>!g.open));}
+function isSolid(world,x,y,p=0){return x<28+p||x>WIDTH-28-p||y<28+p||y>HEIGHT-28-p||solids(world).some(w=>contains({x:w.x-p,y:w.y-p,w:w.w+2*p,h:w.h+2*p},x,y));}
+function segmentHitsRect(ax,ay,bx,by,r){let lo=0,hi=1;for(const[a,d,min,max]of[[ax,bx-ax,r.x,r.x+r.w],[ay,by-ay,r.y,r.y+r.h]]){if(Math.abs(d)<1e-9){if(a<min||a>max)return false;}else{let t1=(min-a)/d,t2=(max-a)/d;if(t1>t2)[t1,t2]=[t2,t1];lo=Math.max(lo,t1);hi=Math.min(hi,t2);if(lo>hi)return false;}}return true;}
+function lineOfSight(world,ax,ay,bx,by){return!solids(world).some(r=>segmentHitsRect(ax,ay,bx,by,r));}
+// Glass blocks bodies, scent and flames, but transmits visible light.
+function lightOfSight(world,ax,ay,bx,by){return!solids(world).some(r=>r.material!=='glass'&&segmentHitsRect(ax,ay,bx,by,r));}
+function isVisible(world,x,y){
+  if(!world.scene.fog)return true;
+  const visible=(p,r)=>norm(x-p.x,y-p.y)<r&&lightOfSight(world,x,y,p.x,p.y);
+  return world.agents.some(a=>visible(a,52))||world.sources.some(s=>(s.type==='cold'||s.type==='fire')&&visible(s,s.vision??TOOLS[s.type].vision))||(!world.scene.hideShelters&&world.scene.shelters.some(s=>visible({x:s.x+s.w/2,y:s.y+s.h/2},90)));
+}
+class SpatialGrid{
+  constructor(agents,size=66){this.size=size;this.cells=new Map();for(let i=0;i<agents.length;i++){const a=agents[i],key=`${Math.floor(a.x/size)},${Math.floor(a.y/size)}`;if(!this.cells.has(key))this.cells.set(key,[]);this.cells.get(key).push(i);}}
+  query(x,y,r){const out=[],s=this.size;for(let j=Math.floor((y-r)/s);j<=Math.floor((y+r)/s);j++)for(let i=Math.floor((x-r)/s);i<=Math.floor((x+r)/s);i++){const cell=this.cells.get(`${i},${j}`);if(cell)out.push(...cell);}return out;}
+}
+function note(world,text){world.events.push({time:world.time,text});if(world.events.length>16)world.events.shift();}
+function applyCommand(world,command){
+  const{type,x=0,y=0}=command;if(world.finished&&!world.observing)return{ok:false,message:'本关已结算，可以继续观察或重试。'};
+  if(type==='move'){
+    if(!world.allowDeveloperDrag)return{ok:false,message:'道具需要收起后重新放置。'};
+    world.practice=true;
+    const source=world.sources.find(s=>s.id===command.id);
+    if(!source||source.fixed)return{ok:false,message:'只能拖动自己放置的道具。'};
+    if(world.scene.allowMove===false)return{ok:false,message:'这一关不能拖动灯；收起后消耗补给重新部署。'};
+    if(!Number.isFinite(x)||!Number.isFinite(y)||isSolid(world,x,y,9))return{ok:false,message:'这里不能落下道具，请移回空地。'};
+    if(world.scene.placementVisibility==='current'&&!isVisible(world,x,y))return{ok:false,message:'只能拖到当前看得见的地面。'};
+    source.x=x;source.y=y;world.commandLog.push({...command,tick:world.tick,time:world.time});
+    return{ok:true,message:'已移动道具。'};
+  }
+  if(type==='remove'){
+    if(world.scene.allowRecall===false)return {ok:false,message:'这一关先学放灯集合；下一关再学收起旧灯。'};
+    let selected=null,distance=32;for(const source of world.sources){const d=norm(source.x-x,source.y-y);if(d<distance){selected=source;distance=d;}}
+    if(!selected)return {ok:false,message:'右键光源或香盘附近，就能收起。'};
+    if(selected.fixed)return {ok:false,message:'这是场景固定光源，不能收起。'};
+    removeSource(world,selected);world.commandLog.push({...command,tick:world.tick,time:world.time});
+    return {ok:true,message:selected.type==='incense'?'香盘已收起。':'光收起了，它们会沿原方向再飞一会儿。'};
+  }
+  if(type==='fire'&&world.raining)return {ok:false,message:'雨里点不着火，试试冷光。'};
+  const tool=TOOLS[type];if(!tool)return{ok:false,message:'选择一个道具，再点击地面。'};
+  if(!Number.isFinite(x)||!Number.isFinite(y))return{ok:false,message:'落点无效。'};
+  if(!world.availableTools.includes(type))return{ok:false,message:world.scene.disabledReasons?.[type]||'这一段未配备此道具。'};
+  if(isSolid(world,x,y,9))return{ok:false,message:'这里是墙，换一块空地。'};
+  if(world.scene.placementVisibility==='current'&&!isVisible(world,x,y))return{ok:false,message:'先照开这里；只能在当前看得见的地面部署。'};
+  if(!world.training&&world.budget<tool.cost)return{ok:false,message:'补给不足，无法部署这个道具。'};
+  if(type==='sound'){if(world.time<world.soundReadyAt)return{ok:false,message:'声音还在冷却。'};world.pulses.push({x,y,born:world.time,expires:world.time+.16});world.soundReadyAt=world.time+world.rules.soundCooldown;for(const m of activeMonsters(world))if(norm(m.x-x,m.y-y)<170){const d=Math.max(1,norm(m.x-x,m.y-y));m.stunned=2.5;m.fleeX=(m.x-x)/d;m.fleeY=(m.y-y)/d;world.monsterScaredEver=true;}}
+  else{if(world.sources.filter(s=>s.type===type&&!s.fixed).length>=(world.scene.limits?.[type]??tool.slots))return{ok:false,message:`最多 ${world.scene.limits?.[type]??tool.slots} 个${tool.name}。${world.scene.allowRecall===false?'先观察灯边集合；需要时从菜单重试。':'先右键收起旧的。'}`};world.sources.push({id:`source-${world.nextId++}`,type,x,y,fixed:false});}
+  if(!world.training)world.budget=Math.max(0,world.budget-tool.cost);world.used++;world.usedResources+=tool.cost;world.commandLog.push({...command,tick:world.tick,time:world.time});note(world,`放置${tool.name}`);return{ok:true,message:type==='fire'?'火心会烧掉飞蛾，记得及时熄灭。':type==='sound'?'惊慌会沿着密集人群传开。':type==='incense'?'气味持续存在，直到收起香盘。':world.scene.allowRecall===false?'冷光安全，聚集10只并保持2秒即可通关。':'冷光安全。右键收起旧光，让新的方向更明显。'};
+}
+function removeSource(world,source,reason='player'){
+  if(source.type==='cold'||source.type==='fire')for(const a of world.agents){
+    const speed=norm(a.vx,a.vy);if(a.targetId===source.id&&!a.panic&&speed>5){
+      a.coastDuration=world.rules.coastDuration*a.trait;a.coastUntil=world.time+a.coastDuration;
+      a.coastX=a.vx/speed;a.coastY=a.vy/speed;a.coastSpeed=speed;
+    }
+  }
+  world.sources=world.sources.filter(s=>s!==source);
+  world.events.push({time:world.time,type:reason==='expiry'?'source-expired':'source-removed',sourceType:source.type,text:reason==='expiry'?'旧油灯熄灭':'收起光源'});
+}
+function resolveSolid(world,a,obstacles=solids(world),radius=RADIUS){
+  a.x=clamp(a.x,28+radius,WIDTH-28-radius);a.y=clamp(a.y,28+radius,HEIGHT-28-radius);
+  for(const w of obstacles){const cx=clamp(a.x,w.x,w.x+w.w),cy=clamp(a.y,w.y,w.y+w.h),dx=a.x-cx,dy=a.y-cy,d=norm(dx,dy);if(d>=radius)continue;if(d>1e-8){a.x+=dx/d*(radius-d);a.y+=dy/d*(radius-d);}else{const edges=[{d:Math.abs(a.x-w.x),x:w.x-radius,y:a.y},{d:Math.abs(a.x-w.x-w.w),x:w.x+w.w+radius,y:a.y},{d:Math.abs(a.y-w.y),x:a.x,y:w.y-radius},{d:Math.abs(a.y-w.y-w.h),x:a.x,y:w.y+w.h+radius}].sort((p,q)=>p.d-q.d);a.x=edges[0].x;a.y=edges[0].y;}}
+}
+function moveWithCollision(world,agent,dx,dy,obstacles=solids(world),radius=RADIUS){
+  const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))/(radius*.5))),stepX=dx/steps,stepY=dy/steps;
+  const blocked=(x,y)=>x<28+radius||x>WIDTH-28-radius||y<28+radius||y>HEIGHT-28-radius||obstacles.some(w=>x>w.x-radius+1e-7&&x<w.x+w.w+radius-1e-7&&y>w.y-radius+1e-7&&y<w.y+w.h+radius-1e-7);
+  for(let i=0;i<steps;i++){
+    if(!blocked(agent.x+stepX,agent.y))agent.x+=stepX;
+    if(!blocked(agent.x,agent.y+stepY))agent.y+=stepY;
+  }
+}
+function updateMechanisms(world,dt){
+  const entrances=world.scene.scentEntrances;
+  if(entrances){
+    const protectedNow=entrances.every(e=>world.sources.some(s=>s.type==='incense'&&norm(s.x-e.x,s.y-e.y)<=e.r));
+    const passage=world.scene.scentPassage;
+    world.scentEscorted??=[];
+    if(protectedNow&&passage)for(const a of world.agents){
+      if(!a.shelterId&&contains(passage,a.x,a.y)&&!world.scentEscorted.includes(a.id))world.scentEscorted.push(a.id);
+    }
+    if(passage&&world.scentEscorted.length>=passage.target&&!world.scentProtected){world.scentProtected=true;note(world,'两口香盘护住了中央通路！');}
+  }
+
+  for(const p of world.plates){p.count=world.agents.filter(a=>contains(p,a.x,a.y)).length;p.held=p.count>=(p.openCount??world.rules.plateOpenCount)?p.held+dt:0;}
+  for(const g of world.gates){if(g.period){const wasOpen=g.open;g.open=((world.time+(g.phase||0))%g.period)<g.on;g.grace=g.open?g.on-((world.time+(g.phase||0))%g.period):0;if(wasOpen&&!g.open)for(const a of world.agents)if(contains({x:g.x-RADIUS,y:g.y-RADIUS,w:g.w+RADIUS*2,h:g.h+RADIUS*2},a.x,a.y))a.x=a.x<g.x+g.w/2?g.x-RADIUS:g.x+g.w+RADIUS;continue;}const inputs=world.plates.filter(p=>g.plates.includes(p.id));if(inputs.every(p=>p.held>=(p.holdSeconds??world.rules.plateHoldSeconds))){g.open=true;g.grace=g.graceSeconds??world.rules.gateGraceSeconds;}else if(g.open){if(inputs.every(p=>p.count>=(p.keepCount??world.rules.plateKeepCount)))g.grace=g.graceSeconds??world.rules.gateGraceSeconds;else g.grace=Math.max(0,g.grace-dt);if(g.grace===0){g.open=false;for(const a of world.agents)if(contains({x:g.x-RADIUS,y:g.y-RADIUS,w:g.w+RADIUS*2,h:g.h+RADIUS*2},a.x,a.y)){a.x=a.x<g.x+g.w/2?g.x-RADIUS:g.x+g.w+RADIUS;}}}}
+  for(const g of world.gates)if(g.open)g.openedEver=true;
+  if(!world.gateOpenedEver&&world.gates.some(g=>g.open)){world.gateOpenedEver=true;world.guardIds=world.agents.filter(a=>world.plates.some(p=>contains(p,a.x,a.y))).map(a=>a.id);}
+}
+// Monster lifecycle is separate from moth losses and frog satiation.
+function monsterFireContact(world,m){
+  if(world.sources.some(s=>s.type==='fire'&&norm(m.x-s.x,m.y-s.y)<=world.rules.fireContactRadius+15&&lineOfSight(world,m.x,m.y,s.x,s.y)))return 'fire';
+  if(firePlumes(world).some(p=>[[0,0],[15,0],[-15,0],[0,15],[0,-15]].some(([dx,dy])=>plumeHits(world,p,m.x+dx,m.y+dy)&&lineOfSight(world,m.x,m.y,m.x+dx,m.y+dy))))return 'wind-fire';
+  return null;
+}
+function activeMonsters(world){return world.monsters.length?world.monsters:world.monster?[world.monster]:[];}
+function retireMonster(world,m){for(const e of world.monsterEvents)if(e.id===m.id||!m.id&&world.monsterEvents.length===1)e.spawned=true;world.monsters=world.monsters.filter(other=>other!==m);world.monster=world.monsters[0]||null;}
+function burnMonster(world,cause,m){
+  world.monsterDead=true;world.monsterDeathCause=cause;retireMonster(world,m);
+  world.particles.push({x:m.x,y:m.y,born:world.time,phase:0,cause:'monster-fire'});
+  world.events.push({time:world.time,type:'monster-burned',monsterId:m.id,cause,text:cause==='wind-fire'?'风助火势烧死了咕噜！':'咕噜碰到火，被烧死了！'});
+}
+function updateMonster(world,dt,grid){
+  for(const event of world.monsterEvents)if(!event.spawned&&world.time>=event.at){
+    event.spawned=true;world.monsters.push({id:event.id,catchRadius:event.catchRadius??18,bodyRadius:event.bodyRadius??15,x:event.x,y:event.y,px:event.x,py:event.y,vx:0,vy:0,stunned:0,nextChoice:0,target:null});note(world,'影子出现了');
+  }
+  world.monster=world.monsters[0]||null;
+  for(const m of [...world.monsters])updateOneMonster(world,dt,grid,m);
+}
+function updateOneMonster(world,dt,grid,m){
+  const contact=monsterFireContact(world,m);if(contact){burnMonster(world,contact,m);return;}m.px=m.x;m.py=m.y;m.stunned=Math.max(0,m.stunned-dt);
+  if(world.time>=m.nextChoice){m.nextChoice=world.time+.35;let best=null,score=-Infinity;for(let i=0;i<world.agents.length;i+=3){const a=world.agents[i];if(world.scene.shelters.some(s=>shelter.contains(s,a.x,a.y)))continue;const d=norm(a.x-m.x,a.y-m.y);if(d>310||!lightOfSight(world,m.x,m.y,a.x,a.y))continue;const crowd=grid.query(a.x,a.y,65).filter(j=>norm(world.agents[j].x-a.x,world.agents[j].y-a.y)<65).length,value=crowd*4-d*.18;if(value>score){score=value;best={x:a.x,y:a.y};}}m.target=best;}
+  let sx=m.target?m.target.x-m.x:Math.cos(world.time*.45)*60,sy=m.target?m.target.y-m.y:Math.sin(world.time*.55)*60,d=Math.max(1,norm(sx,sy));sx/=d;sy/=d;if(m.stunned>0){sx=m.fleeX??0;sy=m.fleeY??0;}
+
+  const nearbyFire=world.sources.filter(s=>s.type==='fire'&&norm(m.x-s.x,m.y-s.y)<world.rules.heatCautionRadius&&lightOfSight(world,m.x,m.y,s.x,s.y)).sort((a,b)=>norm(m.x-a.x,m.y-a.y)-norm(m.x-b.x,m.y-b.y))[0];
+  m.afraidOfFire=!!nearbyFire;
+  if(nearbyFire){
+    const dist=Math.max(1,norm(m.x-nearbyFire.x,m.y-nearbyFire.y));sx=(m.x-nearbyFire.x)/dist;sy=(m.y-nearbyFire.y)/dist;
+    const inward=m.vx*sx+m.vy*sy;if(inward<0){m.vx-=inward*sx;m.vy-=inward*sy;}
+    m.target=null;world.monsterFireScaredEver=true;
+  }
+  d=Math.max(1,norm(sx,sy));const speed=m.afraidOfFire?52:m.stunned>0?30:52,f=1-Math.exp(-dt/.2);m.vx+=(sx/d*speed-m.vx)*f;m.vy+=(sy/d*speed-m.vy)*f;moveWithCollision(world,m,m.vx*dt,m.vy*dt,solids(world).concat(world.scene.shelters),m.bodyRadius??15);
+  const afterMove=monsterFireContact(world,m);if(afterMove)burnMonster(world,afterMove,m);
+}
+function updateFrogs(world,dt){
+ for(const f of world.frogs){
+  f.cooldown=Math.max(0,f.cooldown-dt);if(f.tongue&&f.tongue.until<world.time)f.tongue=null;if(f.sleeping)continue;
+  const m=activeMonsters(world).find(m=>norm(f.x-m.x,f.y-m.y)<(f.monsterRadius||62)&&lineOfSight(world,f.x,f.y,m.x,m.y));if(m){
+   f.tongue={x:m.x,y:m.y,until:world.time+.35};f.sleeping=true;world.frogFed=true;world.monsterConsumed=true;retireMonster(world,m);note(world,'青蛙吃饱睡着了！');continue;
+  }
+  if(f.cooldown===0){let prey=null,best=f.catchRadius||62;for(const a of world.agents){const d=norm(a.x-f.x,a.y-f.y);if(d<best&&!world.scene.shelters.some(s=>shelter.contains(s,a.x,a.y))&&lineOfSight(world,f.x,f.y,a.x,a.y)){best=d;prey=a;}}if(prey){prey.frogCaught=true;f.tongue={x:prey.x,y:prey.y,until:world.time+.22};f.cooldown=f.eatCooldown||1.2;}}
+ }
+}
+function starRating(world){return evaluateMissions(world).filter(t=>t.completed).length;}
+function scoreResult(safe,budget,remaining,training=false){const bonus=safe>0&&!training&&budget>0?Math.round(50*clamp(remaining,0,budget)/budget):0;return{baseScore:safe*100,bonus,score:safe*100+bonus};}
+function settle(world,reason){if(world.finished)return world.result;world.finished=true;
+  const completed=objectiveProgress(world),gather=world.scene.objective?.type==='gather';
+  if(gather&&starRating(world)>0)world.continuation=captureContinuation(world);
+  world.result=Object.freeze({version:'0.5.0',ratingVersion:'missions-v3',missions:Object.freeze(evaluateMissions(world).map(t=>Object.freeze(t))),levelId:world.scene.id,seed:world.seed,reason,objectiveType:gather?'gather':'shelter',completed,stars:starRating(world),initial:world.initialCount,safe:world.rescued,gathered:world.gathered,sacrificed:world.sacrificed,stray:world.initialCount-completed-world.sacrificed,used:world.used,usedResources:world.usedResources,initialBudget:world.initialBudget,remaining:world.training?null:world.budget,training:world.training,time:world.time,...scoreResult(completed,world.initialBudget,world.budget,world.training),counts:Object.freeze({...world.exitCounts}),lossCauses:Object.freeze({...world.lossCauses})});return world.result;}
+function updateFog(world){if(!world.scene.fog||world.time<world.nextFogUpdate)return;world.nextFogUpdate=world.time+.15;for(let j=0;j<15;j++)for(let i=0;i<24;i++)if(isVisible(world,i*40+20,j*40+20))world.explored[j*24+i]=1;}
+// Wind-fed flame is directional, blocked by solid barriers, and shared by burning and harm.
+function firePlumes(world){
+ if(world.raining)return [];
+ const plumes=[];
+ for(const source of world.sources)if(source.type==='fire')for(const wind of world.scene.winds||[])if(contains(wind,source.x,source.y)&&windActive(world,wind)){
+  plumes.push({x:source.x,y:source.y,dx:wind.dx,dy:wind.dy,length:200,halfWidth:38,sourceId:source.id});break;
+ }
+ return plumes;
+}
+function plumeHits(world,p,x,y,ignore=null){
+ const dx=x-p.x,dy=y-p.y,along=dx*p.dx+dy*p.dy,cross=Math.abs(dx*p.dy-dy*p.dx);
+ if(along<0||along>p.length||cross>p.halfWidth)return false;
+ const barriers=world.scene.walls.concat(world.gates.filter(g=>!g.open),world.burnables.filter(b=>!b.destroyed&&b!==ignore));
+ return !barriers.some(r=>segmentHitsRect(p.x,p.y,x,y,r));
+}
+function updateBurnables(world,dt){
+ const plumes=firePlumes(world);
+ for(const b of world.burnables)if(!b.destroyed){
+  let touched=false;
+  for(let x=b.x;x<=b.x+b.w&&!touched;x+=Math.min(8,b.w))for(let y=b.y;y<=b.y+b.h&&!touched;y+=Math.min(8,b.h))touched=plumes.some(p=>plumeHits(world,p,x,y,b));
+  if(touched)b.heat+=dt;
+  if(b.heat>=(b.burnSeconds||2)){b.destroyed=true;world.burnedCount++;note(world,'叶墙烧开了！先收火，再接大家通过。');}
+ }
+}
+// A short corner detour keeps this chapter's lamps usable near hedge tips.
+// Long glass barriers still hold moths against the pane; this is not maze routing.
+function cornerGuide(world,a,source){
+  if(!world.scene.cornerGuidance||source.type!=='cold')return null;
+  const radius=RADIUS-.05,rects=world.cornerGraph?.rects||solids(world).map(w=>({x:w.x-radius,y:w.y-radius,w:w.w+radius*2,h:w.h+radius*2}));
+  const clear=(p,q)=>!rects.some(r=>segmentHitsRect(p.x,p.y,q.x,q.y,r));
+  if(clear(a,source))return null;
+  const memo=a.cornerMemo;
+  if(memo&&memo.id===source.id&&world.time<memo.until)return memo.route;
+  let graph=world.cornerGraph;
+  if(!graph){
+    const points=[];
+    for(const r of rects)for(const x of[r.x-6,r.x+r.w+6])for(const y of[r.y-6,r.y+r.h+6])if(x>36&&x<924&&y>36&&y<564&&!rects.some(b=>contains(b,x,y)))points.push({x,y});
+    const edges=points.map(()=>[]);
+    for(let i=0;i<points.length;i++)for(let j=0;j<i;j++)if(clear(points[i],points[j])){const d=norm(points[i].x-points[j].x,points[i].y-points[j].y);edges[i].push([j,d]);edges[j].push([i,d]);}
+    graph=world.cornerGraph={points,edges,rects,fields:new Map()};
+  }
+  const key=source.id+':'+source.x+','+source.y;
+  let dist=graph.fields.get(key);
+  if(!dist){
+    dist=graph.points.map(p=>clear(p,source)?norm(p.x-source.x,p.y-source.y):Infinity);const done=new Set();
+    for(let k=0;k<dist.length;k++){let next=-1;for(let i=0;i<dist.length;i++)if(!done.has(i)&&(next<0||dist[i]<dist[next]))next=i;if(next<0||!Number.isFinite(dist[next]))break;done.add(next);for(const[j,d]of graph.edges[next])if(dist[next]+d<dist[j])dist[j]=dist[next]+d;}
+    if(graph.fields.size>12)graph.fields.clear();graph.fields.set(key,dist);
+  }
+  let best=null,length=Infinity;
+  for(let i=0;i<graph.points.length;i++){const p=graph.points[i],d=norm(a.x-p.x,a.y-p.y)+dist[i];if(d<length&&clear(a,p)){best=p;length=d;}}
+  const direct=norm(a.x-source.x,a.y-source.y),route=best&&length<source.radius&&length-direct<70?{x:best.x,y:best.y,distance:length}:null;
+  a.cornerMemo={id:source.id,until:world.time+.12,route};return route;
+}
+function stepWorld(world,dt=DT){
+  if(world.finished&&!world.observing)return;world.time+=dt;world.tick++;
+  const rain=world.scene.rain;world.raining=!!rain&&world.time>=rain.at&&world.time<rain.at+rain.duration;
+  const deadline=world.scene.mustUseBeforeRain;if(deadline&&world.time>=deadline.deadline&&!world.commandLog.some(c=>c.type===deadline.tool&&c.time<=deadline.deadline)){note(world,'期限已过：没有及时使用指定道具');settle(world,'missed-deadline');return;}
+  if(world.raining&&!world.rainStarted){world.rainStarted=true;for(const source of [...world.sources])if(source.type==='fire'&&!source.fixed)removeSource(world,source,'rain');world.events.push({time:world.time,type:'rain',text:'雨来了，提炉熄灭'});}
+  for(const source of [...world.sources])if(source.expiresAt!=null&&world.time>=source.expiresAt)removeSource(world,source,'expiry');world.pulses=world.pulses.filter(p=>p.expires>world.time);world.particles=world.particles.filter(p=>world.time-p.born<1.2);
+  updateMechanisms(world,dt);updateBurnables(world,dt);world._solids=world.scene.walls.concat(world.burnables.filter(b=>!b.destroyed),world.gates.filter(g=>!g.open));const old=world.agents,grid=new SpatialGrid(old),walls=solids(world);updateMonster(world,dt,grid);updateFrogs(world,dt);
+  const lightSources=world.sources.filter(s=>s.type==='cold'||s.type==='fire').map(s=>({...TOOLS[s.type],...s})),shelterSources=world.scene.shelters.map(s=>({id:`safe-${s.id}`,type:'safe',x:shelter.geometry(s).cx,y:shelter.geometry(s).cy,radius:world.rules.safeRadius,strength:world.rules.safeStrength,rect:s})),targets=lightSources.concat(shelterSources),repellers=world.sources.filter(s=>s.type==='incense'),next=[];
+  for(let i=0;i<old.length;i++){
+    const a=old[i],home=world.scene.shelters.find(s=>shelter.contains(s,a.x,a.y));let sepX=0,sepY=0,cx=0,cy=0,ax=0,ay=0,n=0,near=0,exposure=0,fdx=0,fdy=0,dominantFear=0,inheritedCause=null;
+    for(const j of grid.query(a.x,a.y,world.rules.socialRadius)){if(j===i)continue;const b=old[j],dx=b.x-a.x,dy=b.y-a.y,d2=dx*dx+dy*dy;if(d2>world.rules.socialRadius**2||d2<1e-8||!lineOfSight(world,a.x,a.y,b.x,b.y))continue;const d=Math.sqrt(d2);n++;cx+=b.x;cy+=b.y;ax+=b.vx;ay+=b.vy;if(d<24)near++;if(d<17){const f=(17-d)/17;sepX-=dx/d*f;sepY-=dy/d*f;}if(d<world.rules.fearRadius&&b.panic&&(!home||b.panicCause==='sound')){const weight=(1-d/world.rules.fearRadius)*b.fear;exposure+=weight;fdx+=b.fleeX*weight;fdy+=b.fleeY*weight;if(weight>dominantFear){dominantFear=weight;inheritedCause=b.panicCause;}}}
+    let fear=a.fear,panic=a.panic,panicCause=a.panicCause??null,refractory=Math.max(0,a.refractory-dt),fleeX=a.fleeX,fleeY=a.fleeY,direct=false,escapeUntil=a.escapeUntil??0;
+    const threats=world.pulses.map(p=>({...p,r:TOOLS.sound.radius*(a.kind==='shy'?1.3:a.kind==='bold'?.9:1),cause:'sound'}));if(!home)for(const m of activeMonsters(world))threats.push({...m,r:130,cause:'monster'});threats.sort((p,q)=>norm(a.x-q.x,a.y-q.y)-norm(a.x-p.x,a.y-p.y));for(const p of threats){const dx=a.x-p.x,dy=a.y-p.y,d=norm(dx,dy);if(d<p.r&&lineOfSight(world,a.x,a.y,p.x,p.y)){fear=1;panic=true;panicCause=p.cause;direct=true;if(p.cause==='sound')escapeUntil=world.time+world.rules.soundEscapeDuration;fleeX=d>1?dx/d:Math.cos(a.phase);fleeY=d>1?dy/d:Math.sin(a.phase);}}
+    if(!direct){if(home&&panicCause!=='sound'){fear=0;panic=false;refractory=.75;}else if(panic){fear=Math.max(0,fear-.33*dt);if(fear<=.25){panic=false;panicCause=null;refractory=1.5;}}else{fear=clamp(fear+(refractory>0?0:.95*world.parameters.contagion*Math.min(3,exposure))*dt-.22*dt,0,1);if(fear>=.6){panic=true;panicCause=inheritedCause;if(panicCause==='sound')escapeUntil=world.time+world.rules.soundEscapeDuration;const d=norm(fdx,fdy);if(d>.001){fleeX=fdx/d;fleeY=fdy/d;}}}}
+    const soundEscape=panicCause==='sound'&&world.time<escapeUntil;
+    const scentCore=repellers.some(s=>norm(a.x-s.x,a.y-s.y)<(s.radius??TOOLS.incense.radius)*(s.coreRatio??TOOLS.incense.coreRatio)&&lineOfSight(world,a.x,a.y,s.x,s.y));
+    const retention=home?(1.1+(world.sources.some(s=>s.type==='cold'&&shelter.contains(home,s.x,s.y))?.4:0)):0;let target=null,best=-Infinity;
+    for(const s of targets){if(soundEscape||scentCore)continue;const directDistance=norm(s.x-a.x,s.y-a.y);if(directDistance>s.radius*(a.kind==='shy'&&s.type==='cold'?.84:1))continue;const steer=cornerGuide(world,a,s),d=steer?.distance??directDistance;if(!steer&&!lightOfSight(world,a.x,a.y,s.x,s.y))continue;if(home&&s.type!=='safe'&&shelter.contains(home,s.x,s.y))continue;let score=s.strength*(1-d/s.radius)*a.lightBias;if(s.type==='fire')score*=a.boldness;if(s.id===a.targetId&&world.time<a.targetUntil)score*=1.18;if(home&&s.type==='safe')score=s.rect.id===home.id?retention:-Infinity;if(score>best){target=steer?{...s,steer}:s;best=score;}}
+    if(home&&!soundEscape&&!scentCore&&best<retention)target=shelterSources.find(s=>s.rect.id===home.id);let sx=sepX*2.2,sy=sepY*2.2;
+    if(n){const mvx=ax/n,mvy=ay/n,d=Math.max(20,norm(mvx,mvy)),social=world.parameters.social*a.social;sx+=((cx/n-a.x)/world.rules.socialRadius*.2+mvx/d*.68)*social;sy+=((cy/n-a.y)/world.rules.socialRadius*.2+mvy/d*.68)*social;}
+    const coastUntil=panic||scentCore||home&&target?.type==='safe'?0:a.coastUntil??0,coastWeight=Math.min(1,Math.max(0,(coastUntil-world.time)/(a.coastDuration||world.rules.coastDuration)))**2;
+    const phase=a.phase+Math.sin(world.time*(.65+a.trait*.18)+a.phase)*1.4+Math.sin(world.time*.23+a.phase*2)*1.1;let wander=(target ? .19 : .65)*(1-coastWeight);if(home&&target?.type==='safe')wander=.06;sx+=Math.cos(phase)*wander+((a.coastX||0)*world.rules.coastStrength*coastWeight);sy+=Math.sin(phase)*wander+((a.coastY||0)*world.rules.coastStrength*coastWeight);let resting=false;
+    if(target){let tx=target.x,ty=target.y;if(target.type==='safe'){const room=target.rect,seat=shelter.seat(room,a.id,world.initialCount);tx=seat.x;ty=seat.y;resting=!!home;if(home||norm(a.x-target.x,a.y-target.y)<room.w*.7){sx=0;sy=0;}}else if(target.steer){tx=target.steer.x;ty=target.steer.y;}else if(target.type==='cold'){const orbit=a.phase+world.time*.25;tx+=Math.cos(orbit)*(12+a.trait*10);ty+=Math.sin(orbit)*(12+a.trait*10);}const dx=tx-a.x,dy=ty-a.y,d=Math.max(.1,norm(dx,dy)),arrival=target.type==='fire'?1:Math.min(1,d/26),power=(target.type==='fire'?2.2:2)*arrival*(1-fear)**2;sx+=dx/d*power;sy+=dy/d*power;}
+    if(panic){sx+=fleeX*2.7;sy+=fleeY*2.7;resting=false;}for(const s of repellers){const dx=a.x-s.x,dy=a.y-s.y,d=norm(dx,dy);if(d<(s.radius??TOOLS.incense.radius)&&d>.1&&lineOfSight(world,a.x,a.y,s.x,s.y)){const f=(s.strength??TOOLS.incense.strength)*(1-d/(s.radius??TOOLS.incense.radius));sx+=dx/d*f;sy+=dy/d*f;resting=false;}}
+    for(const h of world.scene.hazards||[]){const dx=a.x-h.x,dy=a.y-h.y,d=norm(dx,dy);if(d<h.r+28&&d>.1){const f=(1-d/(h.r+28))*.9/a.boldness;sx+=dx/d*f;sy+=dy/d*f;}}
+    for(const w of walls){const dx=a.x-clamp(a.x,w.x,w.x+w.w),dy=a.y-clamp(a.y,w.y,w.y+w.h),d=norm(dx,dy);if(d>0&&d<15){const f=(15-d)/15*1.4;sx+=dx/d*f;sy+=dy/d*f;}}
+    for(const[dx,dy,d]of[[1,0,a.x-28],[-1,0,WIDTH-28-a.x],[0,1,a.y-28],[0,-1,HEIGHT-28-a.y]])if(d<38){const f=(38-d)/38*1.8;sx+=dx*f;sy+=dy*f;}
+    let activeGust=null;for(const wind of world.scene.winds||[])if(contains(wind,a.x,a.y)&&windActive(world,wind)&&!home){activeGust=wind;}if(activeGust)world.windExperienced=true;
+    const magnitude=norm(sx,sy),density=Math.max(.62,1-Math.max(0,near-5)*.035);let speed=(panic?world.rules.panicSpeed:target?resting?30:world.rules.speed:world.rules.wanderSpeed)*a.trait*density;if(resting)speed*=Math.min(1,magnitude);if(coastWeight>0)speed+=(a.coastSpeed-speed)*coastWeight;if((world.scene.mud||[]).some(m=>contains(m,a.x,a.y)))speed*=.42;if(world.raining&&!resting)speed*=world.scene.rain?.speedMultiplier??.72;
+    // 热气中的普通飞行变慢；听到声音时仍能快速逃开。所有关卡/火源共享，不免疫火心。
+    if(!panic&&lightSources.some(s=>s.type==='fire'&&norm(a.x-s.x,a.y-s.y)<world.rules.heatCautionRadius&&lineOfSight(world,a.x,a.y,s.x,s.y)))speed=Math.min(speed,world.rules.heatApproachSpeed*a.trait*(a.kind==='bold'?1.6:a.kind==='shy'?.65:1));
+    const dx=magnitude>.001?sx/magnitude*speed:0,dy=magnitude>.001?sy/magnitude*speed:0,ease=1-Math.exp(-dt/(panic?.10:(world.rules.velocityResponse??.17))),vx=a.vx+(dx-a.vx)*ease,vy=a.vy+(dy-a.vy)*ease;
+    const gustLimit=105,gustX=activeGust?activeGust.dx*gustLimit:0,gustY=activeGust?activeGust.dy*gustLimit:0;
+    const b={...a,restingHome:resting?home?.id:null,coastUntil,px:a.x,py:a.y,x:a.x,y:a.y,vx,vy,fear,panic,panicCause,escapeUntil,refractory,fleeX,fleeY,targetId:target?.id??null,targetUntil:target?.id===a.targetId?a.targetUntil:world.time+.55*a.trait,reason:activeGust?'随风漂移，暂时不追光':panic?'受到声音、影子或同伴惊慌影响':resting?'在屋内黄色灯光中歇脚':coastWeight>0?'光源已收起，沿原方向继续飞行':target?.type==='fire'?'被火吸引，危险正在靠近':target?.type==='cold'?'追逐附近冷光':target?.type==='safe'?'靠近安全区':n?'自由游走，也会模仿附近同伴':'自由游走'};if(activeGust){b.vx=0;b.vy=0;b.targetId=null;b.targetUntil=0;b.coastUntil=0;}moveWithCollision(world,b,(b.vx+gustX)*dt,(b.vy+gustY)*dt,walls);next.push(b);
+  }
+  for(let iteration=0;iteration<2;iteration++){const contacts=new SpatialGrid(next,24);for(let i=0;i<next.length;i++)for(const j of contacts.query(next[i].x,next[i].y,13)){if(j<=i)continue;const a=next[i],b=next[j];let dx=b.x-a.x,dy=b.y-a.y,d=norm(dx,dy);const sameRoom=a.targetId?.startsWith('safe-')&&a.targetId===b.targetId&&(a.restingHome||b.restingHome),room=sameRoom&&world.scene.shelters.find(s=>'safe-'+s.id===a.targetId),contact=room?Math.min(RADIUS*2+.2,shelter.slots(room,world.initialCount).spacing*.82):RADIUS*2+.2;if(d>=contact)continue;if(d<1e-6){dx=Math.cos(a.phase);dy=Math.sin(a.phase);d=1;}const f=Math.min(1.8,(contact-d)*.5);dx=dx/d*f;dy=dy/d*f;a.x-=dx;a.y-=dy;b.x+=dx;b.y+=dy;resolveSolid(world,a,walls);resolveSolid(world,b,walls);}}
+  // Only moths still choosing their room rest inside it. Nearby external light can win them back.
+  for(const a of next)if(a.restingHome){const room=world.scene.shelters.find(s=>s.id===a.restingHome);if(room)shelter.constrain(room,a,5);}
+  const plumes=firePlumes(world);const alive=[];for(const a of next){let cause=null;const fire=world.sources.find(s=>s.type==='fire'&&(norm(s.x-a.x,s.y-a.y)<world.rules.fireContactRadius&&lineOfSight(world,a.x,a.y,s.x,s.y)||plumes.some(p=>p.sourceId===s.id&&plumeHits(world,p,a.x,a.y)))),terrain=(world.scene.hazards||[]).some(h=>norm(h.x-a.x,h.y-a.y)<h.r);a.heat=fire||terrain?a.heat+dt:Math.max(0,a.heat-dt*2);if(a.heat>world.rules.contactSeconds)cause=fire?'fire':'terrain';if(activeMonsters(world).some(m=>m.stunned===0&&norm(m.x-a.x,m.y-a.y)<(m.catchRadius??18)&&lineOfSight(world,a.x,a.y,m.x,m.y))&&!world.scene.shelters.some(s=>shelter.contains(s,a.x,a.y)))cause='monster';if(a.frogCaught)cause='frog';if(cause){world.sacrificed++;world.lossCauses[cause]++;world.particles.push({x:a.x,y:a.y,born:world.time,phase:a.phase,cause});}else{a.shelterId=world.scene.shelters.find(s=>shelter.contains(s,a.x,a.y))?.id??null;alive.push(a);}}
+  world.agents=alive;world.exitCounts=Object.fromEntries(world.scene.shelters.map(s=>[s.id,0]));for(const a of alive)if(a.shelterId)world.exitCounts[a.shelterId]++;world.rescued=Object.values(world.exitCounts).reduce((s,n)=>s+n,0);world.peakPanic=Math.max(world.peakPanic,alive.filter(a=>a.panic).length);updateFog(world);world.allSafeSeconds=alive.length>0&&world.rescued===alive.length?world.allSafeSeconds+dt:0;
+  const objective=world.scene.objective;
+  if(objective?.type==='gather'){
+    let count=0,best=null;
+    for(const source of world.sources.filter(s=>!s.fixed&&s.type===objective.sourceType)){
+      const n=alive.filter(a=>norm(a.x-source.x,a.y-source.y)<=objective.radius&&lineOfSight(world,a.x,a.y,source.x,source.y)).length;
+      if(n>count){count=n;best=source.id;}
+    }
+    world.gatherHolds??={};
+    for(const task of world.scene.missions.filter(t=>t.type==='count'&&t.holdSeconds))world.gatherHolds[task.count]=count>=task.count?(best===world.gatherSourceId?(world.gatherHolds[task.count]||0)+dt:dt):0;
+    world.gatherSeconds=count>=objective.count?(best===world.gatherSourceId?world.gatherSeconds+dt:dt):0;
+    world.gathered=count;world.gatherSourceId=best;
+  }
+  if(!world.observing){if(alive.length===0)settle(world,'extinct');else if(objective?.type==='gather'&&evaluateMissions(world).every(t=>t.completed))settle(world,'gathered');else if(world.allSafeSeconds>=.6&&evaluateMissions(world)[0]?.completed)settle(world,'all-arrived');else if(world.time+1e-7>=world.scene.duration)settle(world,'timeout');}
+}
+
+function windActive(world,wind){return wind.always===true||((world.time+(wind.phase||0))%wind.period)<wind.on;}
+
+return {TOOLS,SCENES,LEVELS,WIDTH,HEIGHT,DT,RADIUS,CONFIG,randomGenerator,createWorld,captureContinuation,objectiveProgress,contains,solids,isSolid,segmentHitsRect,lineOfSight,lightOfSight,isVisible,SpatialGrid,applyCommand,removeSource,resolveSolid,starRating,scoreResult,settle,stepWorld,windActive,firePlumes,plumeHits,updateFrogs,activeMonsters};
+})();
+
+modules['portrait-layout']=(()=>{
+ // Source-space landmarks: midpoint of the eyes and eye-to-chin distance.
+ // Translate and uniformly scale the original image; never stretch or rotate the face.
+ const landmarks={
+  'xiaoye-sad-upright.png':{w:1024,h:1536,x:486,y:334,face:112},
+  'xiaoye-invite-upright.png':{w:1024,h:1536,x:486,y:334,face:112},
+  'xiaoye-thinking-upright.png':{w:1024,h:1536,x:522,y:317,face:113},
+  'xiaoye-caution-upright.png':{w:1024,h:1536,x:499,y:347,face:127},
+  'xiaoye-relief-upright.png':{w:1024,h:1536,x:507,y:334,face:121},
+  'xiaoye-lantern-upright.png':{w:1024,h:1536,x:516,y:325,face:110},
+  'xiaoye-retry.png':{w:846,h:1400,x:402,y:345,face:122},
+  'xiaoye-whistle.png':{w:877,h:1200,x:413,y:335,face:128},
+  'xiaoye-companion.png':{w:663,h:700,x:333,y:292,face:113}
+ };
+ const file=src=>src.split('/').pop();
+ function placement(src,width,height,thumbnail=false,corner=false){
+  const p=landmarks[file(src)];if(!p)return null;
+  // A shared waist-up framing also accommodates the older, shorter whistle painting.
+  const k=Math.min(width/1024,height/1120),face=thumbnail?height*.16:corner?Math.min(width*.18,height*.14):112*k;
+  const eyeX=width/2,eyeY=thumbnail?height*.40:corner?height*.30:height-(1120-334)*k;
+  const scale=face/p.face;
+  return {x:eyeX-p.x*scale,y:eyeY-p.y*scale,w:p.w*scale,h:p.h*scale,eyeX,eyeY,face,scale};
+ }
+ function mount(img){
+  if(img.parentElement.classList.contains('portrait-slot'))return;
+  const slot=document.createElement('div');slot.className='portrait-slot';
+  img.replaceWith(slot);slot.append(img);img.classList.add('anchored-portrait');
+  function layout(){
+   const b=slot.getBoundingClientRect(),corner=!img.closest('#story-dialog[data-presentation=opening]'),v=placement(img.getAttribute('src')||'',b.width,b.height,false,corner);
+   if(!v)return;
+   for(const [k,n] of Object.entries({left:v.x,top:v.y,width:v.w,height:v.h}))img.style.setProperty(k,n+'px','important');
+   slot.dataset.eyeX=String(v.eyeX);slot.dataset.eyeY=String(v.eyeY);slot.dataset.faceSize=String(v.face);
+   slot.dataset.portrait=file(img.getAttribute('src')||'');
+  }
+  new ResizeObserver(layout).observe(slot);
+  new MutationObserver(layout).observe(img,{attributes:true,attributeFilter:['src']});
+  img.addEventListener('load',layout);layout();
+ }
+ function drawThumbnail(canvas,img){
+  const c=canvas.getContext('2d');c.clearRect(0,0,canvas.width,canvas.height);
+  const v=placement(img.src,canvas.width,canvas.height,true);if(!v)return;
+  c.drawImage(img,v.x,v.y,v.w,v.h);
+ }
+ return {landmarks,placement,mount,drawThumbnail};
+})();
+
+modules["assets"]=(()=>{
+const {ASSETS,SPRITES,HUD_ART,HUD_ICONS}=modules["config"];
+const images={};
+const failures=[];
+async function loadAssets(){
+  try{await document.fonts.load('16px GardenCute');}catch{failures.push('assets/fonts/LXGWMarkerGothic-Regular.ttf');}
+  await Promise.all(Object.entries(ASSETS).map(([key,url])=>new Promise(resolve=>{
+    const img=new Image();img.onload=()=>{images[key]=img;resolve();};
+    img.onerror=()=>{failures.push(url);resolve();};img.src=new URL(url,document.baseURI).href;
+  })));
+}
+function sprite(ctx,key,x,y,w,h=w){
+ const custom=images[{cold:'coldArt',sound:'soundArt',greenhouse:'shelterArt',frogAwake:'frogAwake',frogSleep:'frogSleep'}[key]];
+ if(custom){const scale=Math.min(w/custom.width,h/custom.height);ctx.drawImage(custom,x-custom.width*scale/2,y-custom.height*scale/2,custom.width*scale,custom.height*scale);return true;}
+ const img=images.atlas,r=SPRITES[key];if(!img||!r)return false;ctx.drawImage(img,...r,x-w/2,y-h/2,w,h);return true;}
+function portrait(canvas,expression='normal'){
+ const c=canvas.getContext('2d'),im=images.portraits;c.clearRect(0,0,canvas.width,canvas.height);if(!im)return;
+ const emotional=images[{sad:'storySad',welcome:'storyInvite',thinking:'storyThinking',worried:'storyWorried',relieved:'storyRelieved',gift:'storyGift',retry:'storyRetry',whistle:'storyWhistle'}[expression]];
+ if(emotional||images.companion){modules['portrait-layout'].drawThumbnail(canvas,emotional||images.companion);return;}
+ const n={normal:0,surprise:1,happy:2}[expression]??0,cell=im.width/3;
+ c.drawImage(im,n*cell,0,cell,im.height,0,0,canvas.width,canvas.height);
+}
+const HUD_SOURCE={hudGarden:'hudGarden',hudSprig:'hudGarden',hudLanternL:'hudGarden',hudLanternR:'hudGarden',hudSlot:'hudSlot'};
+function hudArt(canvas,key){
+ const im=images[HUD_SOURCE[key]||key],r=HUD_ART[key];if(!im||!r)return false;
+ canvas.width=r[2];canvas.height=r[3];canvas.getContext('2d').drawImage(im,...r,0,0,r[2],r[3]);return true;
+}
+function hudIcon(canvas,key){
+ if(images[{cold:'coldArt',sound:'soundArt'}[key]]){const c=canvas.getContext('2d');c.clearRect(0,0,canvas.width,canvas.height);sprite(c,key,canvas.width/2,canvas.height/2,canvas.width*.86,canvas.height*.86);return true;}
+ 
+ const r=HUD_ICONS[key]||SPRITES[key],im=images.atlas;if(!r||!im)return false;const c=canvas.getContext('2d'),scale=Math.min(canvas.width*.82/r[2],canvas.height*.82/r[3]),w=r[2]*scale,h=r[3]*scale;
+ c.clearRect(0,0,canvas.width,canvas.height);c.drawImage(im,...r,(canvas.width-w)/2,(canvas.height-h)/2,w,h);return true;
+}
+
+return {images,failures,loadAssets,sprite,portrait,hudArt,hudIcon};
+})();
+
+modules["renderer"]=(()=>{
+const {WIDTH,HEIGHT,DT,TOOLS,windActive,firePlumes,plumeHits,isSolid,lineOfSight,lightOfSight,isVisible,activeMonsters}=modules["simulation"];
+const {images,sprite}=modules["assets"];
+const TAU=Math.PI*2,fogCanvas=document.createElement('canvas');fogCanvas.width=WIDTH;fogCanvas.height=HEIGHT;const fog=fogCanvas.getContext('2d');
+const circle=(c,x,y,r)=>{c.beginPath();c.arc(x,y,r,0,TAU);};
+// 地面单独缓存：等比 cover，仅最外侧植物羽化。遮罩不作用于飞蛾、道具或输入。
+let gardenFloor=null,lastWorld=null;
+const frogViews=new WeakMap(),shelterViews=new WeakMap();
+const trails=new Map(),lightCanvas=document.createElement('canvas');lightCanvas.width=WIDTH;lightCanvas.height=HEIGHT;const light=lightCanvas.getContext('2d');
+function hedgeFallback(c,w){c.fillStyle='#0b2030';c.fillRect(w.x+3,w.y+7,w.w,w.h);c.fillStyle='#274d4d';c.fillRect(w.x,w.y,w.w,w.h);c.strokeStyle='#63917a';c.lineWidth=2;c.strokeRect(w.x+1,w.y+1,w.w-2,w.h-2);c.save();c.beginPath();c.rect(w.x+2,w.y+2,w.w-4,w.h-4);c.clip();for(let y=0;y<w.h;y+=18)for(let x=0;x<w.w;x+=20){const p=(x*7+y*13)%23;c.save();c.translate(w.x+x+10,w.y+y+7);c.rotate(p);c.fillStyle=['#325e53','#27494c','#4a7060','#1d3d43'][p%4];c.beginPath();c.ellipse(0,0,13,6,0,0,TAU);c.fill();c.strokeStyle='#739b7544';c.beginPath();c.moveTo(-9,0);c.lineTo(9,0);c.stroke();c.restore();if(p===3){c.fillStyle='#f0dfb9';circle(c,w.x+x,w.y+y,2);c.fill();}}c.restore();}
+// Bitmap tiles are clipped to the original collision footprint; no simulation data is changed.
+function hedge(c,w,dry=false){
+ const im=images[dry?'dryHedgeArt':'hedgeArt'];if(!im)return hedgeFallback(c,w);
+ // Complete leaf silhouettes overlap; slight soft overhang is visual only (at most ~3 world units).
+ const width=Math.min(56,Math.min(w.w,w.h)+6),height=width*im.height/im.width;
+ const ix=Math.min(width*.42,w.w/2),iy=Math.min(height*.42,w.h/2);
+ const cols=Math.max(1,Math.ceil((w.w-ix*2)/(width*.57))+1),rows=Math.max(1,Math.ceil((w.h-iy*2)/(height*.55))+1);
+ c.save();
+ for(let j=0;j<rows;j++)for(let i=0;i<cols;i++){
+  const x=w.x+ix+(cols>1?i*(w.w-ix*2)/(cols-1):0),y=w.y+iy+(rows>1?j*(w.h-iy*2)/(rows-1):0);
+  c.save();c.translate(x,y);c.rotate(Math.sin(i*3+j*7+w.x)*.10);if((i+j)%2)c.scale(-1,1);
+  c.drawImage(im,-width/2,-height/2,width,height);c.restore();
+ }
+ c.restore();
+}
+
+function lights(c,w,ui,t){light.clearRect(0,0,WIDTH,HEIGHT);light.globalCompositeOperation='screen';for(const p of w.sources){const cold=p.type==='cold',fire=p.type==='fire';if(!cold&&!fire)continue;const radius=(p.radius??TOOLS[p.type].radius),view=ui.presentation?.sources.get(p.id),grow=ui.feel.reducedMotion?1:Math.max(.15,view?.scale??1);light.save();visibilityPath(light,w,p.x,p.y,radius);light.clip();glow(light,p.x,p.y,radius*grow,fire?'#ffb65b':'#74deda',fire?.3+Math.sin(t*13)*.025:.23);glow(light,p.x,p.y,48,fire?'#ffbd6b':'#d3ffdb',.30);light.restore();}for(const h of w.scene.shelters)glow(light,h.x+h.w/2,h.y+h.h/2,195,'#ffd388',.24);light.globalCompositeOperation='source-over';c.save();c.globalCompositeOperation='screen';c.drawImage(lightCanvas,0,0);c.restore();}
+function winds(c,w,t,reduced){for(const wind of w.scene.winds||[]){const on=windActive(w,wind);c.save();c.beginPath();c.rect(wind.x,wind.y,wind.w,wind.h);c.clip();c.fillStyle=on?'#acd8c210':'#b0d2bb05';c.fillRect(wind.x,wind.y,wind.w,wind.h);for(let i=0;i<(wind.always?Math.min(80,Math.ceil(wind.w*wind.h/5000)):19);i++){const time=reduced?0:t,run=on?time*65:0,x=wind.x+((i*83+run*wind.dx)%wind.w+wind.w)%wind.w,y=wind.y+((i*53+run*wind.dy)%wind.h+wind.h)%wind.h;c.save();c.translate(x,y);c.rotate(Math.atan2(wind.dy,wind.dx));c.globalAlpha=on?.5:.12;if(images.windArt){const length=62+(i%3)*12,height=length*images.windArt.height/images.windArt.width;c.globalAlpha=on?.42:.10;c.drawImage(images.windArt,-length*.75,-height/2,length,height);}else{c.fillStyle='#a8d5b8';c.beginPath();c.ellipse(0,0,5,2,-.2,0,TAU);c.fill();c.strokeStyle='#b8d1bb';c.beginPath();c.moveTo(-8,0);c.lineTo(-24,0);c.stroke();}c.restore();}c.restore();if(wind.always){c.save();c.setLineDash([5,8]);c.strokeStyle='#acd8c244';c.beginPath();c.moveTo(wind.x,wind.y+wind.h);c.lineTo(wind.x+wind.w,wind.y+wind.h);c.stroke();c.restore();}const rest=wind.period-(w.time+(wind.phase||0))%wind.period;label(c,wind.always?'↓ 持续风':on?'↝ 风起了':'风停 · '+Math.ceil(rest)+'秒',wind.x+wind.w/2,wind.y+18,'#acd2b8');}}
+
+function coreFloor(){
+ if(gardenFloor||!images.floor)return gardenFloor;
+ gardenFloor=document.createElement('canvas');gardenFloor.width=WIDTH;gardenFloor.height=HEIGHT;
+ const c=gardenFloor.getContext('2d'),im=images.floor,s=Math.max(WIDTH/im.width,HEIGHT/im.height);
+ c.drawImage(im,(WIDTH-im.width*s)/2,(HEIGHT-im.height*s)/2,im.width*s,im.height*s);c.fillStyle='#173c3b4d';c.fillRect(0,0,WIDTH,HEIGHT);
+ c.globalCompositeOperation='destination-in';
+ for(const [x,y]of [[WIDTH,0],[0,HEIGHT]]){const g=c.createLinearGradient(0,0,x,y),edge=14/(x||y);g.addColorStop(0,'#0000');g.addColorStop(edge,'#000');g.addColorStop(1-edge,'#000');g.addColorStop(1,'#0000');c.fillStyle=g;c.fillRect(0,0,WIDTH,HEIGHT);}
+ return gardenFloor;
+}
+function glow(c,x,y,r,color,opacity=.3){const g=c.createRadialGradient(x,y,0,x,y,r);g.addColorStop(0,color+Math.round(opacity*255).toString(16).padStart(2,'0'));g.addColorStop(1,color+'00');c.fillStyle=g;circle(c,x,y,r);c.fill();}
+function label(c,text,x,y,color='#fff1cc'){c.font='bold 11px "GardenCute","Microsoft YaHei",sans-serif';c.textAlign='center';c.lineWidth=4;c.strokeStyle='#182938';c.strokeText(text,x,y);c.fillStyle=color;c.fillText(text,x,y);}
+function glass(c,r,w){
+ c.save();const g=c.createLinearGradient(r.x,r.y,r.x+r.w,r.y+r.h);g.addColorStop(0,'#b8f7ff55');g.addColorStop(.5,'#a4e8f01c');g.addColorStop(1,'#dcffff66');c.fillStyle=g;c.fillRect(r.x,r.y,r.w,r.h);c.strokeStyle='#b6eef2';c.lineWidth=2;c.strokeRect(r.x+1,r.y+1,r.w-2,r.h-2);
+ c.beginPath();c.rect(r.x+3,r.y+3,r.w-6,r.h-6);c.clip();c.strokeStyle='#eaffff9c';c.lineWidth=2;for(let y=r.y-40;y<r.y+r.h;y+=65){c.beginPath();c.moveTo(r.x+4,y+34);c.lineTo(r.x+r.w-4,y+12);c.stroke();}c.restore();
+ for(const a of w.agents)if(a.y>r.y&&a.y<r.y+r.h&&Math.min(Math.abs(a.x-r.x),Math.abs(a.x-r.x-r.w))<9){c.fillStyle='#e7ffffb3';c.fillRect(a.x<r.x?r.x-2:r.x+r.w-1,a.y-3,3,6);}
+ for(const y of [r.y+4,r.y+r.h-4]){c.fillStyle='#d7ece5';c.fillRect(r.x-3,y-4,r.w+6,8);}label(c,'玻璃 · 透光 / 阻挡',r.x+r.w/2,r.y-14,'#c8f6ff');
+}
+function visibilityPath(c,w,x,y,r,optical=true){const sight=optical?lightOfSight:lineOfSight;c.beginPath();for(let i=0;i<=56;i++){const angle=i/56*TAU,dx=Math.cos(angle),dy=Math.sin(angle);let lo=0,hi=r;if(!sight(w,x,y,x+dx*r,y+dy*r)){for(let k=0;k<8;k++){const mid=(lo+hi)/2;if(sight(w,x,y,x+dx*mid,y+dy*mid))lo=mid;else hi=mid;}}else lo=r;const px=x+dx*lo,py=y+dy*lo;if(i)c.lineTo(px,py);else c.moveTo(px,py);}c.closePath();}
+function drawFog(c,w){
+ fog.clearRect(0,0,WIDTH,HEIGHT);fog.globalCompositeOperation='source-over';fog.fillStyle='#0b142cf8';fog.fillRect(0,0,WIDTH,HEIGHT);fog.globalCompositeOperation='destination-out';fog.fillStyle='#00000042';for(let j=0;j<15;j++)for(let i=0;i<24;i++)if(w.explored[j*24+i])fog.fillRect(i*40,j*40,40,40);
+ const cut=(x,y,r)=>{const g=fog.createRadialGradient(x,y,r*.5,x,y,r);g.addColorStop(0,'#000');g.addColorStop(1,'#0000');fog.fillStyle=g;circle(fog,x,y,r);fog.fill();};
+ for(const a of w.agents){fog.save();visibilityPath(fog,w,a.x,a.y,52);fog.clip();cut(a.x,a.y,52);fog.restore();}for(const s of w.sources)if(s.type==='cold'||s.type==='fire'){fog.save();const r=s.vision??TOOLS[s.type].vision;visibilityPath(fog,w,s.x,s.y,r);fog.clip();cut(s.x,s.y,r);fog.restore();}if(!w.scene.hideShelters)for(const s of w.scene.shelters)cut(s.x+s.w/2,s.y+s.h/2,90);fog.globalCompositeOperation='source-over';c.drawImage(fogCanvas,0,0);
+}
+function influence(c,w,p,type,labelled=false){const tool={...TOOLS[type],...p},valid=!isSolid(w,p.x,p.y,9)&&(w.scene.placementVisibility!=='current'||isVisible(w,p.x,p.y)),color=valid?type==='fire'?'#ffab70':type==='incense'?'#a4dbaf':type==='sound'?'#ffd495':'#91eeef':'#ed7c72';c.save();visibilityPath(c,w,p.x,p.y,tool.radius,type==='cold'||type==='fire');c.fillStyle=color+'13';c.fill();c.strokeStyle=color+'88';c.lineWidth=1.5;c.globalAlpha=.35;c.stroke();glow(c,p.x,p.y,tool.radius,color,.14);c.globalAlpha=1;c.restore();if(type==='fire'){c.strokeStyle='#ff776b';circle(c,p.x,p.y,w.rules.fireContactRadius);c.stroke();}if(labelled)label(c,`${tool.name} −${tool.cost}`,p.x,Math.min(570,p.y+44),color);}
+function render(c,w,ui,alpha=1){
+ const t=w.time+(ui.paused?0:alpha*DT),motion=ui.presentation,f=ui.feel,anim=motion?.time??t;
+ c.clearRect(0,0,WIDTH,HEIGHT);
+ const floor=coreFloor();motion?.beginLayer(c,f.backgroundDepth);if(floor)c.drawImage(floor,0,0);if(motion)c.restore();
+ motion?.beginLayer(c);winds(c,w,anim,f.reducedMotion);
+ for(const m of w.scene.mud||[]){c.fillStyle='#5a454970';c.fillRect(m.x,m.y,m.w,m.h);label(c,'泥地 · 减速',m.x+m.w/2,m.y+m.h/2);}
+ for(const h of w.scene.hazards||[]){glow(c,h.x,h.y,h.r+28,'#eb6650',.3);circle(c,h.x,h.y,h.r);c.fillStyle='#452f35dd';c.fill();c.strokeStyle='#ff9c83';c.lineWidth=2;c.setLineDash([3,4]);c.stroke();c.setLineDash([]);label(c,'焦土 · 危险',h.x,h.y+4,'#ffd2b6');}
+ for(const s of w.scene.shelters){const g=modules.shelter.geometry(s);glow(c,g.cx,g.cy,110,'#ffd694',.18);sprite(c,'greenhouse',g.x+g.w/2,g.y+g.h/2,g.w,g.h);const sv=shelterViews.get(s)||{count:w.exitCounts[s.id],at:-99};if(sv.count!==w.exitCounts[s.id]){sv.count=w.exitCounts[s.id];sv.at=anim;}shelterViews.set(s,sv);if(!f.reducedMotion&&anim-sv.at<.7)glow(c,g.cx,g.cy,45,'#fff5b5',.16*(1-(anim-sv.at)/.7));label(c,`小屋 ${s.id} · ${w.exitCounts[s.id]}${w.scene.mainExitQuota?' / '+w.scene.mainExitQuota:''}`,g.cx,g.y-9);}
+
+ // The route is guidance, not a second hidden victory counter.
+ for(const e of w.scene.scentEntrances||[]){const covered=w.sources.some(s=>s.type==='incense'&&Math.hypot(s.x-e.x,s.y-e.y)<=e.r);c.save();c.setLineDash([5,5]);circle(c,e.x,e.y,e.r);c.strokeStyle=covered?'#c3f2af':'#aacdbb';c.lineWidth=2;c.stroke();c.restore();label(c,covered?'已守住':'防护区',e.x,e.y+(e.y<300?-18:26),'#c2e4c3');}
+ for(const wall of w.scene.walls){if(wall.material==='glass')glass(c,wall,w);else hedge(c,wall);}
+ for(const b of w.burnables)if(!b.destroyed){hedge(c,b,true);if(b.heat>0)glow(c,b.x+b.w/2,b.y+b.h/2,Math.max(b.w,b.h)*.6,'#ffa449',Math.min(.3,b.heat*.12));label(c,b.heat>0?'叶墙 · 烧毁 '+Math.min(100,Math.floor(b.heat/(b.burnSeconds||2)*100))+'%':'叶墙 · 可烧毁',b.x+b.w/2,b.y-12,'#ffdc9c');}
+ for(const p of firePlumes(w)){c.fillStyle='#ff8d3860';for(let u=0;u<p.length;u+=8)for(let v=-p.halfWidth;v<p.halfWidth;v+=8){const x=p.x+p.dx*u-p.dy*v,y=p.y+p.dy*u+p.dx*v;if(plumeHits(w,p,x,y))c.fillRect(x-4,y-4,8,8);}label(c,'风助火势 →',p.x+p.dx*85,p.y+p.dy*85-48,'#ffd18c');}
+
+ for(const p of w.scene.labels||[])label(c,p.text,p.x,p.y,'#a7e7da');
+ for(const p of w.plates){const active=p.held>=(p.holdSeconds??w.rules.plateHoldSeconds);c.fillStyle=active?'#94dbbb90':'#66777f';c.fillRect(p.x,p.y,p.w,p.h);c.strokeStyle=w.gates.find(g=>g.plates.includes(p.id))?.linkColor||(active?'#a1fff0':'#e3cf9b');c.lineWidth=3;c.strokeRect(p.x,p.y,p.w,p.h);for(let n=0;n<w.rules.plateOpenCount;n++){circle(c,p.x+12+n*13,p.y+11,3);c.fillStyle=n<p.count?'#e6ffaf':'#192b41';c.fill();}label(c,`${p.count} / ${p.openCount??w.rules.plateOpenCount}`,p.x+p.w/2,p.y+p.h/2+7);}
+ for(const g of w.gates){const p=w.plates.find(p=>g.plates.includes(p.id));if(p){c.strokeStyle=g.linkColor||(g.open?'#8befe9':'#526b80');c.lineWidth=3;c.beginPath();if(g.linkPath?.length){g.linkPath.forEach((v,i)=>i?c.lineTo(v.x,v.y):c.moveTo(v.x,v.y));}else{c.moveTo(p.x+p.w,p.y+p.h/2);c.lineTo(g.x+g.w/2,p.y+p.h/2);c.lineTo(g.x+g.w/2,g.y);}c.stroke();}c.fillStyle=g.open?'#74d9b626':'#d2b37f';c.fillRect(g.x,g.y,g.w,g.h);c.strokeStyle=g.linkColor||(g.open?'#a5f5ce':'#fff1c2');c.strokeRect(g.x,g.y,g.w,g.h);if(!g.open){c.strokeStyle='#5d565e';for(let y=g.y+12;y<g.y+g.h;y+=14){c.beginPath();c.moveTo(g.x,y);c.lineTo(g.x+g.w,y);c.stroke();}}label(c,g.period?(g.open?'定时门 · 通行 '+Math.ceil(g.grace)+'秒':'定时门 · '+Math.ceil(g.period-(w.time+(g.phase||0))%g.period)+'秒后开'):g.open?`${g.id==='G'?'':g.id+' 门 · '}开门 ${Math.ceil(g.grace)}秒`:`${g.id==='G'?'':g.id+' 门 · '}维修门`,g.x+g.w/2,g.y-10);}
+ if(ui.focus||w.used===0&&w.scene.suggested){const{x,y,type}=ui.focus||w.scene.suggested;c.strokeStyle='#c5faf9';c.lineWidth=2;c.setLineDash([4,6]);circle(c,x,y,20+Math.sin(t*3)*3);c.stroke();c.setLineDash([]);label(c,type==='remove'?'收起旧光':type==='danger'?'注意这里':`试试${TOOLS[type||'cold'].name}`,x,y+40,'#c5faf9');}
+ for(const s of w.sources){if(s.type==='cold')glow(c,s.x,s.y,100,'#91eeef',.32);else if(s.type==='fire')glow(c,s.x,s.y,135,'#ffc084',.4);else glow(c,s.x,s.y,115,'#a3d3b9',.08);const view=motion?.sources.get(s.id),held=ui.dragId===s.id,scale=f.reducedMotion?1:view?.scale??1,landing=f.reducedMotion?0:(view?.kick??0)*f.pressSquash*f.feedbackStrength;c.save();c.globalAlpha=held?.22:.35;c.fillStyle='#071724';c.beginPath();c.ellipse(s.x,s.y+9,held?20:15,5,0,0,TAU);c.fill();c.restore();c.save();c.translate(s.x,s.y-9-(held?f.dragLift:0)+(f.reducedMotion?0:Math.sin(anim*2)*.72));c.rotate(f.reducedMotion?0:(view?.tilt??0)*Math.PI/180);c.scale(scale*(1+landing),scale*(1-landing));sprite(c,s.type,0,0,s.type==='cold'?32:46,s.type==='cold'?49:44);c.restore();if(ui.hoveredSource===s.id||held){c.save();c.strokeStyle=ui.dragInvalid?'#f89b87':'#d7f9de';c.lineWidth=2;circle(c,s.x,s.y,21);c.stroke();c.restore();}if(s.fixed)label(c,s.expiresAt!=null?`${s.label} · ${Math.ceil(Math.max(0,s.expiresAt-w.time))}秒`:s.label||'固定灯',s.x,s.y-43);if(ui.ranges||ui.hoveredSource===s.id||held||ui.selectedSource?.id===s.id)influence(c,w,s,s.type);if(s.type==='fire'){c.strokeStyle='#ffad8155';circle(c,s.x,s.y,w.rules.fireContactRadius);c.stroke();}if(s.type==='incense'){c.strokeStyle='#bddfb778';c.lineWidth=2;for(let n=0;n<3;n++){c.beginPath();c.moveTo(s.x+n*5-5,s.y-12);c.bezierCurveTo(s.x-15,s.y-30,s.x+15,s.y-42,s.x+Math.sin(t+n)*12,s.y-60);c.stroke();}}}
+ if(w.scene.objective?.type==='gather')for(const s of w.sources.filter(s=>!s.fixed&&s.type===w.scene.objective.sourceType)){
+   const o=w.scene.objective,n=w.agents.filter(a=>Math.hypot(a.x-s.x,a.y-s.y)<=o.radius&&lineOfSight(w,a.x,a.y,s.x,s.y)).length;
+   c.save();circle(c,s.x,s.y,o.radius);c.strokeStyle=n>=o.count?'#d5f5a3':'#9eede9';c.lineWidth=2;c.setLineDash([5,6]);c.stroke();c.setLineDash([]);
+   if(s.id===w.gatherSourceId&&w.gatherSeconds>0){c.beginPath();c.arc(s.x,s.y,o.radius,-Math.PI/2,-Math.PI/2+TAU*Math.min(1,w.gatherSeconds/o.holdSeconds));c.strokeStyle='#e8ffad';c.lineWidth=4;c.stroke();}
+   label(c,`集合 ${n} / ${o.count}${n>=o.count?` · 保持${o.holdSeconds}秒`:''}`,s.x,s.y+o.radius+18,'#c8f2e8');c.restore();
+ }
+ lights(c,w,ui,anim);
+ for(const a of w.agents){if(w.scene.fog&&!isVisible(w,a.x,a.y))continue;const x=a.px+(a.x-a.px)*alpha,y=a.py+(a.y-a.py)*alpha,angle=motion?.agents.get(a.id)?.angle??Math.atan2(a.vy,a.vx)+Math.PI/2,wing=f.reducedMotion?1:Math.sin(anim*(a.panic?38:f.wingFrequency)+a.phase),bob=f.reducedMotion?0:Math.sin(anim*7+a.phase)*f.bobAmplitude,body=f.reducedMotion?0:motion?.agents.get(a.id)?.body??0;let trail=trails.get(a.id);if(!trail){trail=[];trails.set(a.id,trail);}if(!ui.paused&&!f.reducedMotion&&(!trail.length||anim-trail.at(-1).t>.045)){trail.push({x,y,t:anim});while(trail.length>18)trail.shift();}if(!f.reducedMotion){c.save();c.strokeStyle=a.coastUntil>w.time?'#f6c47d':a.kind==='shy'?'#9de7cf':'#e9ddb3';c.lineWidth=a.coastUntil>w.time?2:1;for(let j=1;j<trail.length;j++){c.globalAlpha=(j/trail.length)*.22;c.beginPath();c.moveTo(trail[j-1].x,trail[j-1].y);c.lineTo(trail[j].x,trail[j].y);c.stroke();}c.restore();}if(a.targetId){c.save();c.globalCompositeOperation='screen';glow(c,x,y,12,a.kind==='bold'?'#ffbf78':a.kind==='shy'?'#8fe7cf':'#f9e3b0',.24);c.restore();}c.fillStyle='#08112633';c.beginPath();c.ellipse(x,y+5,6,2.5,0,0,TAU);c.fill();c.save();c.translate(x,y+(a.restingHome?bob*.15:bob));c.rotate(angle);if(a.restingHome)c.scale(.64,.64);c.scale((.86+.14*Math.abs(wing))*(1-body),1+body);sprite(c,wing<-.7?'mothFold':'moth',0,0,a.kind==='bold'?21:19,a.panic?17:15);if(a.kind!=='normal'){c.fillStyle=a.kind==='shy'?'#8ce3be':'#f7b964';circle(c,0,1,2.4);c.fill();}c.restore();if(a.panic&&a.id%5===0)label(c,'!',x,y-13,'#ffbba2');if(ui.vectors){c.strokeStyle=a.coastUntil>w.time?'#ffd49a':'#9febea66';c.beginPath();c.moveTo(x,y);c.lineTo(x+a.vx*.2,y+a.vy*.2);c.stroke();}}
+ // Art states are keyed by simulation objects; no simulation fields are written.
+ for(const frog of w.frogs){
+  const v=frogViews.get(frog)||{tongue:null,sleeping:frog.sleeping,kickAt:-99};
+  if(v.tongue!==frog.tongue&&frog.tongue||v.sleeping!==frog.sleeping)v.kickAt=anim;
+  v.tongue=frog.tongue;v.sleeping=frog.sleeping;frogViews.set(frog,v);
+  c.save();
+  if(!frog.sleeping){c.setLineDash([5,5]);c.strokeStyle='#e5a475';c.lineWidth=2;circle(c,frog.x,frog.y,frog.catchRadius||62);c.stroke();c.setLineDash([]);}
+  if(frog.tongue){const dur=frog.sleeping?.35:.22,p=Math.max(0,Math.min(1,1-(frog.tongue.until-w.time)/dur)),reach=f.reducedMotion?1:p<.24?1-Math.pow(1-p/.24,3):p>.72?Math.pow((1-p)/.28,2):1;c.strokeStyle='#ef9f9e';c.lineWidth=4;c.lineCap='round';c.beginPath();c.moveTo(frog.x,frog.y+6);c.lineTo(frog.x+(frog.tongue.x-frog.x)*reach,frog.y+6+(frog.tongue.y-frog.y-6)*reach);c.stroke();}
+  const age=anim-v.kickAt,kick=f.reducedMotion?0:age<.65?Math.sin(age*19)*Math.exp(-age*7)*.18:0,breathe=f.reducedMotion||!frog.sleeping?0:Math.sin(anim*2.1)*.018;
+  c.translate(frog.x,frog.y+22);c.scale(1+kick-breathe,1-kick+breathe);sprite(c,frog.sleeping?'frogSleep':'frogAwake',0,-22,64,53);c.restore();
+  label(c,frog.sleeping?'吃饱了 · Zzz':'青蛙 · 危险',frog.x,frog.y-39,frog.sleeping?'#d9edc3':'#ffd19d');
+ }
+ for(const m of activeMonsters(w))if(!w.scene.fog||isVisible(w,m.x,m.y)){const x=m.px+(m.x-m.px)*alpha,y=m.py+(m.y-m.py)*alpha;glow(c,x,y,60,'#aa84c8',.22);const catchRadius=m.catchRadius??18;if(catchRadius>18){c.beginPath();c.arc(x,y,catchRadius,0,TAU);c.setLineDash([4,4]);c.strokeStyle='#ef9cce';c.lineWidth=2;c.stroke();c.setLineDash([]);}if(images.monster){const k=60/Math.max(images.monster.width,images.monster.height);c.drawImage(images.monster,x-images.monster.width*k/2,y-images.monster.height*k/2,images.monster.width*k,images.monster.height*k);}else{c.fillStyle=m.stunned?'#6d547b':'#29213c';circle(c,x,y,20);c.fill();c.fillStyle='#ffc2ad';for(const dx of[-7,7]){circle(c,x+dx,y-4,3);c.fill();}}label(c,'咕噜',x,y-29,'#ebcce8');}
+ for(const e of w.monsterEvents)if(!e.spawned&&w.time<e.at)label(c,`咕噜 · ${Math.ceil(e.at-w.time)}秒`,e.x,e.y-25,'#eccbea');
+ for(const p of w.particles){const age=w.time-p.born;c.globalAlpha=Math.max(0,1-age/1.2);c.fillStyle=p.cause==='monster-fire'?'#ffb477':'#aeb9b0';for(let n=0;n<5;n++){c.save();c.translate(p.x+Math.cos(p.phase+n*1.25)*age*28,p.y+Math.sin(p.phase+n*1.25)*age*28);c.rotate(age*3+n);c.fillRect(-2,-2,4,3);c.restore();}c.globalAlpha=1;}for(const p of w.pulses){c.strokeStyle='#fff2dadd';c.lineWidth=3;circle(c,p.x,p.y,16+(w.time-p.born)*560);c.stroke();}
+ if(w.scene.fog)drawFog(c,w);motion?.drawEffects(c);if(ui.pointer&&ui.tool&&!ui.dragId){influence(c,w,ui.pointer,ui.tool,true);sprite(c,ui.tool,ui.pointer.x,ui.pointer.y-7,24,30);}if(ui.pendingSound){influence(c,w,ui.pendingSound,'sound',true);label(c,'继续时发声',ui.pendingSound.x,ui.pendingSound.y-16);}if(ui.selected!=null){const a=w.agents.find(a=>a.id===ui.selected);if(a){c.strokeStyle='#fff5c9';circle(c,a.x,a.y,14);c.stroke();}}
+ if(motion)c.restore();
+ if((ui.rain||w.raining)&&!f.reducedMotion){motion?.beginLayer(c,f.foregroundDepth);c.save();c.strokeStyle=w.raining?'#bad9ec50':'#bad9ec13';c.lineWidth=1;for(let n=0;n<(w.raining?125:40);n++){const x=(n*137.23+anim*18)%WIDTH,y=(n*79.3+anim*185)%HEIGHT;c.beginPath();c.moveTo(x,y);c.lineTo(x-3,y+10);c.stroke();}c.restore();if(motion)c.restore();}
+}
+
+return {render};
+})();
+
+
+const $=id=>document.getElementById(id),S=modules.simulation,cv=document.querySelector('canvas'),ctx=cv.getContext('2d'),ideas=["让飞蛾在灯下停留，先看懂吸引范围。", "收起旧灯，利用惯性把队尾交给下一盏灯。", "墙会挡光。南北都能绕，省补给要考虑每盏灯的覆盖。", "先布接应灯，再吹哨让胆小蛾离开原地。", "观察阵风间隔，等队尾越过风区再换灯。", "只有火源。既要靠近以借光，又要及时撤火。", "把持续驱赶留在火口，腾出手来引导中间的队伍。", "哨声可以惊退咕噜，也会打散蛾群。", "雨和追兵先后改变局面，入口却只有一个。", "八只开门，六只维持。离板后还有九秒，给全队转移留下机会。", "通关只看总数，三星才要求两间温室都有人到达。", "两块板各管一道门，把一次开门拆成两次交接。", "视野缩到灯光附近，探路也会消耗补给。", "两个风口错峰启动，探索时还要考虑返程时机。", "让风把火送到叶墙，避开队伍正在走的路。", "青蛙吞掉咕噜后沉睡，引来追兵也能解除威胁。", "后方追兵能赶群，前方追兵会堵路。唯一的火源道具该用在哪一边？", "上下烧墙，中间踩板。要让青蛙吃饱，还得留住唯一的咕噜。", "隔着玻璃，火依然能吸引飞蛾。绕过边缘，保护随即消失。", "只留冷光。让一队隔窗牵制咕噜，再换另一队接应。太早进温室会失去掩护。"];
+let w,playing=false,replay=null,ptr=0,last=0,rest=0,tool,prev=null,idx,log=[],endTick=0;
+const ui={feel:{reducedMotion:true},pointer:null,paused:true,ranges:true};
+S.LEVELS.forEach((x,i)=>$('level').add(new Option(String(i+1).padStart(2,'0')+'  '+x.name,i)));
+function say(s){$('note').textContent=s}
+function run(v){playing=v;last=performance.now();$('play').textContent=v?'暂停':w.finished||replay&&w.tick>=endTick?'重新播放':'开始'}
+function choose(a){tool=a;ui.tool=a==='remove'?null:a;for(const el of $('toolbox').children)el.setAttribute('aria-pressed',el.dataset.a===a)}
+function reset(i,route=null,end=0){
+idx=i;$('level').value=i;w=S.createWorld(S.LEVELS[i].id);rest=0;replay=route;endTick=end;ptr=0;prev=null;ui.pointer=null;
+if(!route)log=[];let x=w.scene;$('num').textContent='LEVEL '+String(i+1).padStart(2,'0')+'　/　20';$('name').textContent=x.name;$('idea').textContent=ideas[i];$('steps').innerHTML=x.missions.map((m,k)=>'<b>'+'★'.repeat(k+1)+'</b>　'+m.label).join('<br>');
+$('compare').textContent=i===16?'前 5 秒借火起步。留住身后的追兵，观察第 15 秒出现的第二只咕噜。':'切换到第 17 关，比较同一局面下两次不同的点火。';
+$('toolbox').replaceChildren();for(let a of [...x.tools,...(x.allowRecall===false?[]:['remove'])]){let b=document.createElement('button');b.dataset.a=a;b.textContent=a==='remove'?'收回':S.TOOLS[a].name+' · '+S.TOOLS[a].cost;b.onclick=()=>choose(a);$('toolbox').append(b)}
+choose(x.tools[0]);run(!!route);say(route?'回放中 · 重置后可自己操作':'点击开始，或直接放置道具。空格暂停。');paint()
+}
+function paint(){
+ui.paused=!playing;ui.ranges=$('layer').checked;modules.renderer.render(ctx,w,ui,1);
+if(ui.ranges){
+ctx.save();ctx.lineWidth=2.5;ctx.setLineDash([9,5]);
+for(let v of S.activeMonsters(w))if(v.target){ctx.strokeStyle='#ff6266';ctx.beginPath();ctx.moveTo(v.x,v.y);ctx.lineTo(v.target.x,v.target.y);ctx.stroke();ctx.beginPath();ctx.arc(v.target.x,v.target.y,10,0,7);ctx.stroke()}
+ctx.strokeStyle='#efadff';for(let v of [...w.scene.plates||[],...w.scene.gates||[]])ctx.strokeRect(v.x,v.y,v.w,v.h);ctx.restore()}
+$('stats').textContent=(replay?'回放　':'')+w.time.toFixed(1)+' / '+w.scene.duration+' 秒　'+(w.scene.objective?'聚集 ':'接回 ')+S.objectiveProgress(w)+' / '+w.initialCount+'　损失 '+w.sacrificed+'　补给 '+(w.training?'教学':w.budget);
+$('mine').disabled=!!replay||!w.commandLog.length
+}
+function route(wind){let a=wind?16:15.5,x=wind?735:785,y=wind?400:520;reset(16,[[0,'fire',380,490],[5,'remove',380,490],[a,'fire',x,y],[a+.5,'remove',x,y]].map(([t,type,x,y])=>({tick:t*120,type,x,y})),3600);$('compare').textContent=wind?'16 秒，在风区点火，借向下延伸的火势清除前方咕噜。':'15.5 秒，在前方咕噜的出场点短暂点火，随后收回。'}
+function frame(now){
+if(playing){
+rest+=Math.min(.1,(now-last)/1000)*Number($('rate').value);
+while(rest>=S.DT&&playing){
+while(replay&&ptr<replay.length&&replay[ptr].tick<=w.tick){let a=replay[ptr++],r=S.applyCommand(w,a);say(w.time.toFixed(2)+' 秒 · '+(a.type==='remove'?'收回':S.TOOLS[a.type].name)+(r.ok?'':'　'+r.message));if(!r.ok){run(false);break}}
+if(!playing)break;
+S.stepWorld(w);rest-=S.DT;
+if(w.finished||replay&&w.tick>=endTick){run(false);say((w.finished?'本关结束':'回放结束')+' · '+S.starRating(w)+' 星　重置后可重新尝试')}
+}
+paint()}last=now;requestAnimationFrame(frame)}
+$('level').onchange=e=>reset(+e.target.value);$('again').onclick=()=>reset(idx);$('direct').onclick=()=>route(false);$('wind').onclick=()=>route(true);
+$('mine').onclick=()=>reset(idx,w.commandLog.map(a=>({...a})),Math.max(w.tick,w.commandLog.at(-1).tick+1));
+$('play').onclick=()=>{if(w.finished||replay&&w.tick>=endTick){if(replay)reset(idx,replay,endTick);else if(w.commandLog.length)$('mine').click();else reset(idx)}else run(!playing)};
+$('layer').onchange=paint;
+function point(e){let b=cv.getBoundingClientRect();return {x:(e.clientX-b.left)*960/b.width,y:(e.clientY-b.top)*600/b.height}}
+cv.onpointermove=e=>{if(!replay&&e.pointerType==='mouse'){ui.pointer=point(e);if(!playing)paint()}};
+cv.onpointerleave=()=>{ui.pointer=null;if(!playing)paint()};
+cv.oncontextmenu=e=>e.preventDefault();
+cv.onpointerdown=e=>{if(replay||w.finished)return;let r=S.applyCommand(w,{type:e.button===2?'remove':tool,...point(e)});say(r.message||'已放置');if(r.ok&&!w.tick)run(true);paint()};
+document.onkeydown=e=>{if(e.code==='Space'&&!e.repeat&&!['SELECT','INPUT'].includes(e.target.tagName)){e.preventDefault();$('play').click()}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&w)run(false)});
+reset(Math.max(0,Math.min(19,(parseInt(location.hash.slice(1))||17)-1)));modules.assets.loadAssets().then(()=>{if(['#wind','#direct'].includes(location.hash)&&!w.tick&&!replay)route(location.hash==='#wind');paint()});requestAnimationFrame(frame)
+</script></html>
